@@ -388,3 +388,60 @@ export function createContainerTexture(accent = 'gold') {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+// 8. Industrial Gunmetal Blast-Door Texture with Yellow/Black Hazard Stripes!
+export function createBlastDoorTexture() {
+  const c = makeCanvas(512, 256);
+  const ctx = c.getContext('2d');
+
+  // Heavy gunmetal steel body
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, '#647082');
+  g.addColorStop(0.45, '#4c5666');
+  g.addColorStop(1, '#313845');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Subtle vertical steel plate seam & cross bracing
+  ctx.strokeStyle = 'rgba(15,23,42,0.55)';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(12, 34, 488, 188);
+  ctx.beginPath();
+  ctx.moveTo(256, 34); ctx.lineTo(256, 222);
+  ctx.stroke();
+
+  // Rivets along steel frame
+  ctx.fillStyle = '#9aa8bd';
+  for (let x = 28; x < 496; x += 44) {
+    ctx.beginPath(); ctx.arc(x, 48, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(x, 208, 5, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Bold yellow & black hazard chevron bars top and bottom
+  const drawHazardBar = (y, h) => {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, y, 512, h);
+    ctx.clip();
+    ctx.fillStyle = '#eab308';
+    ctx.fillRect(0, y, 512, h);
+    ctx.fillStyle = '#111827';
+    for (let x = -40; x < 560; x += 44) {
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + 22, y);
+      ctx.lineTo(x + 6, y + h);
+      ctx.lineTo(x - 16, y + h);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  };
+  drawHazardBar(0, 28);
+  drawHazardBar(228, 28);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}

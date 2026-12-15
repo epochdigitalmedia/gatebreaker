@@ -26,7 +26,9 @@ import {
   createDangerZoneMesh,
   createSawbladeMesh,
   createBossLaserMesh,
-  createBossCleaveZoneMesh
+  createBossCleaveZoneMesh,
+  createBlastDoorWingMesh,
+  updateBlastDoorVisual
 } from './models.js';
 
 // =========================================================================
@@ -574,6 +576,7 @@ class Gatebreaker3D {
     this.sawblades = [];
     this.enemies = [];
     this.boss = null;
+    this.siege = null;
     if (this.bossLaser) this.bossLaser.visible = false;
     if (this.bossCleaveZone) this.bossCleaveZone.visible = false;
     this.bullets = [];
@@ -623,6 +626,9 @@ class Gatebreaker3D {
     this.leakedCounter = 0;
     this.breachCooldown = 0;
     this.waveStep = 0;
+    this.lastSiegeStage = 0;
+    this.siegeTriggered = false;
+    this.stageHasSiege = Math.random() < 0.50; // Occasional mid-stage mini-arena (~50% per eligible stage, never back-to-back!)
 
     this.applyStageTheme(1);
     this.updateSquadBadge();
@@ -830,6 +836,221 @@ class Gatebreaker3D {
         });
       }
     }
+  }
+
+  // =========================================================================
+  // OCCASIONAL MID-STAGE BLAST-DOOR SIEGE MINI-ARENA ("PICK YOUR LANE")
+  // =========================================================================
+  spawnSiegeDomino(side, z, isHeavy, queueIndex = 0) {
+    const x = side === 'left' ? LANE_X[0] : LANE_X[2];
+    let kind = 'add';
+    let value = 1;
+    let maxValue = 3;
+    let jackpot = false;
+
+    if (isHeavy) {
+      jackpot = true;
+      const roll = queueIndex % 4;
+      if (roll === 1) {
+        kind = 'chopper';
+        value = 1;
+        maxValue = 1;
+      } else if (roll === 2) {
+        kind = 'dmg';
+        value = 25;
+        maxValue = 40;
+      } else {
+        kind = 'add';
+        value = Math.min(35, 10 + this.stage * 4);
+        maxValue = value + 10;
+      }
+    } else {
+      kind = 'add';
+      value = Math.random() < 0.22 ? 2 : 1;
+      maxValue = 4;
+    }
+
+    const squadDps = this.squad * this.weapon.dmg * this.weapon.pellets * (1 / this.weapon.cooldown) * this.damageMult * this.fireRateMult;
+    const stepHp = Math.max(26, squadDps * 0.55);
+    const mesh = createDominoGateMesh(3.85);
+    mesh.position.set(x, 0, z);
+    const d = {
+      x, z, width: 3.85, kind, value, maxValue, jackpot,
+      siegeSide: side, queueOffset: Math.max(2.4, (this.siege ? this.siege.z : -14.5) - z),
+      hpAccum: 0, stepHp, bounce: 0, resolved: false, mesh
+    };
+    updateDominoVisual(mesh, d);
+    this.worldGroup.add(mesh);
+    this.dominoGates.push(d);
+  }
+
+  spawnSiegeCenterHordeRow(z = -56) {
+    const diff = this.diff;
+    const stageScale = (1 + (this.stage - 1) * 0.65) * diff.enemyHpMult;
+    const squadFactor = diff.id === 'arcade'
+      ? (1 + Math.min(1.5, this.squad * 0.011))
+      : (1 + Math.min(3.5, this.squad * 0.02));
+    const isKnightRow = Math.random() < (diff.id === 'arcade' ? 0.16 : 0.30);
+    const cols = 4;
+    const rows = 2;
+    const unitHp = (isKnightRow ? 32 : 16) * stageScale * squadFactor;
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (this.enemies.length >= MAX_RAIDERS + MAX_KNIGHTS - 6) break;
+        const x = (c - (cols - 1) * 0.5) * 0.94 + (Math.random() - 0.5) * 0.14;
+        this.enemies.push({
+          kind: isKnightRow ? 'knight' : 'raider',
+          x,
+          z: z - r * 1.05 + (Math.random() - 0.5) * 0.2,
+          hp: unitHp,
+          maxHp: unitHp,
+          speed: isKnightRow ? 3.4 : 5.2 + Math.random() * 0.7,
+          radius: 0.45,
+          dmg: isKnightRow ? 2 : 1,
+          hitFlash: 0,
+          animOff: Math.random() * Math.PI * 2,
+          fromSiege: true,
+          burstBoost: 1.0,
+          dead: false
+        });
+      }
+    }
+  }
+
+  startBlastDoorSiege() {
+    if (this.siege || this.bossActive) return;
+    this.siegeTriggered = true;
+    this.lastSiegeStage = this.stage;
+
+    // Clear far-ahead highway props so the Blast-Door Mini-Arena rolls in cleanly!
+    for (let i = this.dominoGates.length - 1; i >= 0; i--) {
+      if (this.dominoGates[i].z < -10) {
+        this.worldGroup.remove(this.dominoGates[i].mesh);
+        this.dominoGates.splice(i, 1);
+      }
+    }
+    for (let i = this.barrels.length - 1; i >= 0; i--) {
+      if (this.barrels[i].z < -10) {
+        this.worldGroup.remove(this.barrels[i].mesh);
+        this.barrels.splice(i, 1);
+      }
+    }
+    for (let i = this.barricades.length - 1; i >= 0; i--) {
+      if (this.barricades[i].z < -10) {
+        this.worldGroup.remove(this.barricades[i].mesh);
+        this.barricades.splice(i, 1);
+      }
+    }
+
+    const cheapSide = Math.random() < 0.5 ? 'left' : 'right';
+    const heavySide = cheapSide === 'left' ? 'right' : 'left';
+    const squadDps = this.squad * this.weapon.dmg * this.weapon.pellets * (1 / this.weapon.cooldown) * this.damageMult * this.fireRateMult;
+    const vehDps = this.vehicles.reduce((s, v) => s + 110 * this.damageMult * this.fireRateMult, 0);
+    const totalDps = Math.max(55, squadDps + vehDps);
+
+    const cheapHp = Math.max(1, Math.min(25, Math.round(1 + (this.stage - 1) * 5)));
+    const heavyHp = Math.round(Math.max(160, Math.min(666, totalDps * 1.9)));
+    const damMaxHp = Math.round((440 + this.stage * 150) * (this.diff.id === 'nightmare' ? 0.85 : 1.0));
+
+    const startZ = -48;
+    const leftIsHeavy = cheapSide !== 'left';
+    const rightIsHeavy = cheapSide !== 'right';
+    const leftHp = leftIsHeavy ? heavyHp : cheapHp;
+    const rightHp = rightIsHeavy ? heavyHp : cheapHp;
+
+    const leftMesh = createBlastDoorWingMesh('left', leftHp, leftIsHeavy);
+    leftMesh.position.set(-2.2, 0, startZ);
+    const rightMesh = createBlastDoorWingMesh('right', rightHp, rightIsHeavy);
+    rightMesh.position.set(2.2, 0, startZ);
+    this.worldGroup.add(leftMesh, rightMesh);
+
+    this.siege = {
+      phase: 'entering',
+      z: startZ,
+      targetZ: -14.5,
+      timer: 14.0,
+      maxTimer: 14.0,
+      cheapSide,
+      heavySide,
+      hordeTimer: 0.3,
+      tntTimer: 3.6,
+      cheapSpawnIdx: 0,
+      heavySpawnIdx: 0,
+      left: {
+        side: 'left', hingeX: -2.2, laneX: LANE_X[0], isHeavy: leftIsHeavy,
+        hp: leftHp, maxHp: leftHp, state: 'closed',
+        swing: 0, targetSwing: 0, damHp: damMaxHp, damMaxHp, bounce: 0, mesh: leftMesh
+      },
+      right: {
+        side: 'right', hingeX: 2.2, laneX: LANE_X[2], isHeavy: rightIsHeavy,
+        hp: rightHp, maxHp: rightHp, state: 'closed',
+        swing: 0, targetSwing: 0, damHp: damMaxHp, damMaxHp, bounce: 0, mesh: rightMesh
+      }
+    };
+
+    // Pre-stack gleaming +1 Blue Dominoes behind the cheap door & Gold Jackpot Gates behind the heavy door!
+    for (let k = 0; k < 7; k++) {
+      this.spawnSiegeDomino(cheapSide, startZ - 2.6 - k * 3.4, false, this.siege.cheapSpawnIdx++);
+      this.spawnSiegeDomino(heavySide, startZ - 3.0 - k * 4.2, true, this.siege.heavySpawnIdx++);
+    }
+    // Thick crimson Enemy River marching straight down the center between the two doors!
+    for (let z = startZ - 2.5; z >= startZ - 32; z -= 3.2) {
+      this.spawnSiegeCenterHordeRow(z);
+    }
+
+    document.getElementById('bossName').textContent = 'BLAST-DOOR SIEGE · PICK YOUR LANE';
+    document.getElementById('bossBar').classList.add('active');
+    this.showBanner('BLAST-DOOR SIEGE · PICK YOUR LANE!', '#fde047', 2.2);
+    this.sfx.playWarning();
+  }
+
+  endBlastDoorSiege() {
+    if (!this.siege) return;
+    const s = this.siege;
+
+    // Shatter/retract remaining steel blast doors with big spark burst!
+    [s.left, s.right].forEach((door) => {
+      if (door.state !== 'broken') {
+        this.worldGroup.remove(door.mesh);
+        this.spawnParticles(door.hingeX, 1.4, s.z, 0xfacc15, 22, 1.6);
+        this.spawnImpactRing(door.hingeX, 1.3, s.z, 0xff5a36, 4.2);
+      }
+    });
+
+    // Clear unopened queued gates behind any door that stayed closed
+    for (let i = this.dominoGates.length - 1; i >= 0; i--) {
+      const d = this.dominoGates[i];
+      if (d.siegeSide) {
+        const door = s[d.siegeSide];
+        if (door.state === 'closed' || d.z < s.z - 1.5) {
+          this.worldGroup.remove(d.mesh);
+          this.dominoGates.splice(i, 1);
+        } else {
+          d.siegeSide = null; // Already released gates finish scrolling naturally
+        }
+      }
+    }
+
+    // BURST LOOSE! Trapped enemies behind the dam surge forward in a thrilling rush!
+    let released = 0;
+    for (const e of this.enemies) {
+      if (!e.dead && Math.abs(e.x) < 2.6 && e.z < s.z + 1.0) {
+        e.burstBoost = 1.65;
+        released++;
+      }
+    }
+
+    const bonus = Math.round(1200 * this.stage * this.diff.scoreMult);
+    this.score += bonus;
+    this.sfx.playExplosion(true);
+    this.shake = 0.85;
+    document.getElementById('bossBar').classList.remove('active');
+    this.showBanner(released > 6 ? `DAM OPEN · HORDE BURST LOOSE! +${bonus}` : `SIEGE CLEARED! +${bonus}`, '#4ade80', 1.9);
+
+    this.siege = null;
+    this.containerTimer = 1.4;
+    this.hordeTimer = 1.2;
   }
 
   // =========================================================================
@@ -1551,7 +1772,14 @@ class Gatebreaker3D {
     this.time += dt;
 
     // Scroll bridge road + guardrails + canyon scenery
-    const runSpeed = this.mode !== 'playing' ? 7.5 : (this.bossActive ? this.baseSpeed * 0.35 : this.baseSpeed);
+    const siegeHold = this.siege && this.siege.phase === 'active';
+    const runSpeed = this.mode !== 'playing'
+      ? 7.5
+      : siegeHold
+        ? this.baseSpeed * 0.22
+        : this.bossActive
+          ? this.baseSpeed * 0.35
+          : this.baseSpeed;
     this.roadMat.map.offset.y = (this.roadMat.map.offset.y + dt * runSpeed * 0.088) % 1;
     this.terrainMat.map.offset.y = (this.terrainMat.map.offset.y + dt * runSpeed * 0.088) % 1;
 
@@ -1693,51 +1921,138 @@ class Gatebreaker3D {
       }
     }
 
-    // Stage progress & Continuous 3-Lane Top War Siege Spawners!
-    // Lane A: Continuous Domino Gate Conveyor (always stocked bumper-to-bumper)
-    let minDominoZ = 999;
-    for (const d of this.dominoGates) {
-      if (d.z < minDominoZ) minDominoZ = d.z;
-    }
-    if (this.dominoGates.length === 0) {
-      this.spawnDominoGate(-84);
+    // Stage progress, Occasional Blast-Door Siege Mini-Arena, & Continuous 3-Lane Spawners!
+    if (this.siege) {
+      const s = this.siege;
+      if (s.phase === 'entering') {
+        const dz = runSpeed * 1.45 * dt;
+        s.z += dz;
+        if (s.z >= s.targetZ) {
+          s.z = s.targetZ;
+          s.phase = 'active';
+          this.shake = Math.max(this.shake, 0.45);
+          this.sfx.playExplosion(false);
+        }
+        s.left.mesh.position.z = s.z;
+        s.right.mesh.position.z = s.z;
+        // Carry queued siege gates forward with the entering doors
+        for (const d of this.dominoGates) {
+          if (d.siegeSide) d.z = s.z - d.queueOffset;
+        }
+      } else {
+        // ACTIVE MINI-ARENA LOCKDOWN
+        s.timer -= dt;
+        this.score += dt * (16 + this.stage * 6) * this.diff.scoreMult;
+
+        // Animate hinged 90° L-doors smoothly into center dam position!
+        [s.left, s.right].forEach((door) => {
+          door.bounce = Math.max(0, door.bounce - dt * 10);
+          const sc = 1 + door.bounce * 0.05;
+          door.mesh.scale.set(sc, sc, sc);
+          if (door.swing !== door.targetSwing) {
+            door.swing = Math.min(door.targetSwing, door.swing + dt * 4.2);
+            const dir = door.side === 'left' ? -1 : 1;
+            door.mesh.userData.doorPivot.rotation.y = dir * door.swing * (Math.PI * 0.5);
+          }
+          if (door.state === 'damming') updateBlastDoorVisual(door.mesh, door);
+        });
+
+        // Continuous center crimson horde river pressing against the blast doors!
+        s.hordeTimer -= dt;
+        if (s.hordeTimer <= 0) {
+          this.spawnSiegeCenterHordeRow(-56);
+          s.hordeTimer = Math.max(0.65, 1.05 - this.stage * 0.06);
+        }
+
+        // Refill opened side-lane conveyors (blue +1s on cheap side, gold jackpot gates on heavy side!)
+        [s.left, s.right].forEach((door) => {
+          if (door.state === 'closed') return;
+          let minSideZ = 999;
+          for (const d of this.dominoGates) {
+            if (d.siegeSide === door.side && d.z < minSideZ) minSideZ = d.z;
+          }
+          const step = door.isHeavy ? 4.4 : 3.4;
+          if (minSideZ > -46) {
+            const idx = door.isHeavy ? s.heavySpawnIdx++ : s.cheapSpawnIdx++;
+            this.spawnSiegeDomino(door.side, Math.min(s.z - 3.2, minSideZ - step), door.isHeavy, idx);
+          }
+        });
+
+        // Periodic Dam TNT barrel right in the center horde for explosive pile-up counterplay!
+        s.tntTimer -= dt;
+        if (s.tntTimer <= 0) {
+          s.tntTimer = 4.4;
+          const tx = (Math.random() - 0.5) * 2.4;
+          const tz = s.z - 4.2;
+          const hp = Math.round(28 * (1 + (this.stage - 1) * 0.45));
+          const m = createHorizontalBarrelMesh(hp, 'nuke', null, 'DAM TNT');
+          m.position.set(tx, 0, tz);
+          this.worldGroup.add(m);
+          this.barrels.push({ x: tx, z: tz, hp, maxHp: hp, radius: 1.0, rewardType: 'nuke', weaponId: null, label: 'DAM TNT', mesh: m, bounce: 0, dead: false });
+        }
+
+        // Update top siege bar
+        const pct = Math.max(0, (s.timer / s.maxTimer) * 100);
+        document.getElementById('bossHpFill').style.width = `${pct}%`;
+        const sealedCount = (s.left.state === 'damming' ? 1 : 0) + (s.right.state === 'damming' ? 1 : 0);
+        const sealTxt = sealedCount === 2 ? 'CENTER SEALED!' : sealedCount === 1 ? 'HALF DAMMED' : 'SHOOT A BLAST DOOR!';
+        document.getElementById('bossHpText').textContent = `${Math.ceil(Math.max(0, s.timer))}s · ${sealTxt}`;
+
+        if (s.timer <= 0) {
+          this.endBlastDoorSiege();
+        }
+      }
     } else {
-      while (minDominoZ > -85) {
-        minDominoZ -= 3.6;
-        this.spawnDominoGate(minDominoZ);
+      // Lane A: Continuous Domino Gate Conveyor (always stocked bumper-to-bumper)
+      let minDominoZ = 999;
+      for (const d of this.dominoGates) {
+        if (d.z < minDominoZ) minDominoZ = d.z;
       }
-    }
-
-    // Lane B: Continuous Numbered Shipping Containers
-    this.containerTimer -= dt;
-    if (this.containerTimer <= 0) {
-      this.spawnShippingContainer(-86, null);
-      this.containerTimer = this.bossActive ? 6.6 : Math.max(3.6, 5.0 - this.stage * 0.2);
-    }
-
-    // Lane C: Continuous Unbroken Enemy River (until Boss enters) + Special Threats
-    if (!this.bossSpawned) {
-      this.stageProgress = Math.min(100, this.stageProgress + dt * 2.45);
-      this.score += dt * (10 + this.stage * 5) * this.diff.scoreMult;
-
-      this.hordeTimer -= dt;
-      if (this.hordeTimer <= 0) {
-        this.spawnEnemyRiverRow(-84);
-        this.hordeTimer = Math.max(0.78, 1.32 - this.stage * 0.08);
+      if (this.dominoGates.length === 0) {
+        this.spawnDominoGate(-84);
+      } else {
+        while (minDominoZ > -85) {
+          minDominoZ -= 3.6;
+          this.spawnDominoGate(minDominoZ);
+        }
       }
 
-      this.directorTimer -= dt;
-      if (this.stageProgress >= 100) {
-        this.spawnBoss();
-      } else if (this.directorTimer <= 0) {
-        this.runDirector();
+      // Lane B: Continuous Numbered Shipping Containers
+      this.containerTimer -= dt;
+      if (this.containerTimer <= 0) {
+        this.spawnShippingContainer(-86, null);
+        this.containerTimer = this.bossActive ? 6.6 : Math.max(3.6, 5.0 - this.stage * 0.2);
       }
-    } else if (this.bossActive) {
-      // Keep light reinforcement stream behind Boss during fight
-      this.hordeTimer -= dt;
-      if (this.hordeTimer <= 0) {
-        this.spawnEnemyRiverRow(-82);
-        this.hordeTimer = 3.2;
+
+      // Lane C: Continuous Unbroken Enemy River (until Boss enters) + Special Threats
+      if (!this.bossSpawned) {
+        this.stageProgress = Math.min(100, this.stageProgress + dt * 2.45);
+        this.score += dt * (10 + this.stage * 5) * this.diff.scoreMult;
+
+        // Occasional Mid-Stage Blast-Door Siege Mini-Arena (~50% of eligible stages, never back-to-back!)
+        if (this.stageHasSiege && !this.siegeTriggered && this.stageProgress >= 46) {
+          this.startBlastDoorSiege();
+        } else {
+          this.hordeTimer -= dt;
+          if (this.hordeTimer <= 0) {
+            this.spawnEnemyRiverRow(-84);
+            this.hordeTimer = Math.max(0.78, 1.32 - this.stage * 0.08);
+          }
+
+          this.directorTimer -= dt;
+          if (this.stageProgress >= 100) {
+            this.spawnBoss();
+          } else if (this.directorTimer <= 0) {
+            this.runDirector();
+          }
+        }
+      } else if (this.bossActive) {
+        // Keep light reinforcement stream behind Boss during fight
+        this.hordeTimer -= dt;
+        if (this.hordeTimer <= 0) {
+          this.spawnEnemyRiverRow(-82);
+          this.hordeTimer = 3.2;
+        }
       }
     }
 
@@ -1753,6 +2068,39 @@ class Gatebreaker3D {
       }
 
       let consumed = false;
+
+      // 0. Blast-Door Siege Hinged Steel Doors (blocks shots into closed side lane until cracked open!)
+      if (this.siege && Math.abs(b.z - this.siege.z) < 1.25) {
+        const s = this.siege;
+        let hitDoor = null;
+        if (s.left.state === 'closed' && b.x <= -2.05 && b.x >= -6.65) hitDoor = s.left;
+        else if (s.right.state === 'closed' && b.x >= 2.05 && b.x <= 6.65) hitDoor = s.right;
+        if (hitDoor) {
+          hitDoor.hp -= b.dmg;
+          hitDoor.bounce = 1.0;
+          this.sfx.playArmorClink();
+          this.spawnParticles(b.x, 1.15, s.z + 0.35, 0xfacc15, 3, 0.75);
+          this.spawnImpactRing(b.x, 1.15, s.z + 0.4, 0xfde047, 1.6);
+          if (hitDoor.hp <= 0) {
+            hitDoor.hp = 0;
+            hitDoor.state = 'damming';
+            hitDoor.targetSwing = 1;
+            this.sfx.playExplosion(false);
+            this.shake = Math.max(this.shake, 0.65);
+            this.spawnParticles(hitDoor.laneX, 1.3, s.z, 0xfacc15, 24, 1.6);
+            this.spawnImpactRing(hitDoor.hingeX, 1.4, s.z, 0x38e8ff, 4.4);
+            const bothSealed = s.left.state === 'damming' && s.right.state === 'damming';
+            if (bothSealed) {
+              this.showBanner('CENTER SEALED · JACKPOT OPEN!', '#fde047', 1.6);
+            } else {
+              this.addFloater(hitDoor.hingeX, 3.0, s.z, hitDoor.isHeavy ? 'JACKPOT OPEN! HALF DAMMED!' : 'LANE OPEN! HALF DAMMED!', '#38e8ff');
+            }
+          }
+          updateBlastDoorVisual(hitDoor.mesh, hitDoor);
+          consumed = true;
+        }
+      }
+      if (consumed) { this.bullets.splice(i, 1); continue; }
 
       // 1. Gates (only charge once clearly visible at z >= -34 + One-Side Commitment Lock!)
       for (const pair of this.gatePairs) {
@@ -1954,12 +2302,23 @@ class Gatebreaker3D {
       }
     }
 
-    // Update Continuous 3-Lane Domino Gates (+1 ding-ding-ding conveyor + Red Drain stretches!)
+    // Update Continuous 3-Lane Domino Gates (+1 ding-ding-ding conveyor, Red Drain stretches & Siege Jackpot Lanes!)
     const squadRad = Math.min(2.1, 0.7 + Math.sqrt(this.squad) * 0.2);
     const colLossPct = this.diff.collisionLossPct;
     for (let i = this.dominoGates.length - 1; i >= 0; i--) {
       const d = this.dominoGates[i];
-      d.z += runSpeed * dt;
+      if (d.siegeSide && this.siege) {
+        const door = this.siege[d.siegeSide];
+        if (door.state === 'closed') {
+          // Stay visibly stacked behind the closed blast door!
+          d.z = this.siege.z - d.queueOffset;
+        } else {
+          // Door swung open -> conveyor flows straight down that lane!
+          d.z += (door.isHeavy ? 10.6 : 11.8) * dt;
+        }
+      } else {
+        d.z += runSpeed * dt;
+      }
       d.mesh.position.set(d.x, 0, d.z);
       d.bounce = Math.max(0, d.bounce - dt * 9);
       const s = 1 + d.bounce * 0.08;
@@ -1969,8 +2328,10 @@ class Gatebreaker3D {
         d.resolved = true;
         const good = d.value > 0;
         this.sfx.playGateTick(good);
-        this.spawnParticles(d.x, 1.2, d.z, good ? 0x38e8ff : 0xff3b5c, 12, 1.15);
-        if (d.kind === 'add') {
+        this.spawnParticles(d.x, 1.2, d.z, d.jackpot ? 0xfacc15 : good ? 0x38e8ff : 0xff3b5c, d.jackpot ? 22 : 12, 1.25);
+        if (d.kind === 'chopper') {
+          this.addVehicle('chopper');
+        } else if (d.kind === 'add') {
           if (d.value > 0) this.addSquad(d.value);
           else this.hurtSquad(Math.abs(d.value), d.x);
         } else if (d.kind === 'od') {
@@ -1978,12 +2339,12 @@ class Gatebreaker3D {
           this.addFloater(this.playerX, 2.5, Z_PLAYER, `+${d.value}% OD!`, '#fde047');
         } else if (d.kind === 'dmg') {
           this.damageMult = Math.min(5.0, this.damageMult * (1 + d.value / 100));
-          this.addFloater(this.playerX, 2.5, Z_PLAYER, `+${d.value}% DMG!`, '#c084fc');
+          this.addFloater(this.playerX, 2.5, Z_PLAYER, `+${d.value}% DMG!`, d.jackpot ? '#fde047' : '#c084fc');
         } else if (d.kind === 'shield') {
           this.shields += d.value;
           this.addFloater(this.playerX, 2.5, Z_PLAYER, `+${d.value} SHIELD!`, '#4ade80');
         }
-        if (good) this.score += 45 * this.diff.scoreMult;
+        if (good) this.score += (d.jackpot ? 180 : 45) * this.diff.scoreMult;
         this.worldGroup.remove(d.mesh);
         this.dominoGates.splice(i, 1);
         continue;
@@ -2101,20 +2462,56 @@ class Gatebreaker3D {
       }
     }
 
-    // Update Enemy Swarms (Enemy River stays in its lane; Nightmare Chargers home across lanes!)
+    // Update Enemy Swarms (Enemy River stays in its lane; Blast-Door Damming & Battering; Nightmare Chargers home!)
     this.breachCooldown = Math.max(0, (this.breachCooldown || 0) - dt);
-    const hordeLaneX = LANE_X[this.laneLayout.horde];
+    const hordeLaneX = this.siege ? 0 : LANE_X[this.laneLayout.horde];
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (e.dead) { this.enemies.splice(i, 1); continue; }
       e.hitFlash = Math.max(0, e.hitFlash - dt);
-      e.z += (runSpeed * 0.48 + e.speed) * dt;
+      const boost = e.burstBoost || 1.0;
+      e.z += (runSpeed * 0.48 + e.speed * boost) * dt;
+
+      // Blast-Door Mini-Arena Damming Physics: swung-in steel wings physically block & hold the center horde!
+      if (this.siege && this.siege.phase === 'active' && Math.abs(e.x) < 2.4) {
+        const s = this.siege;
+        const halfDoor = e.x < 0 ? s.left : s.right;
+        const otherDoor = e.x < 0 ? s.right : s.left;
+        if (halfDoor.state === 'damming' && e.z >= s.z - 2.3 && e.z <= s.z + 0.5) {
+          // Stop enemy against the steel dam wing & pile up!
+          const pileOff = (e.animOff % 1.1) * 0.85;
+          if (e.z > s.z - 1.15 - pileOff) e.z = s.z - 1.15 - pileOff;
+          // Trapped enemies batter the steel dam down!
+          halfDoor.damHp -= dt * (e.kind === 'knight' ? 14 : 7.5);
+          if (Math.random() < dt * 2.2) {
+            this.spawnParticles(e.x, 1.0, s.z - 0.5, 0xfacc15, 1, 0.55);
+          }
+          // If only ONE side is dammed, inner enemies gradually funnel around into the open half!
+          if (otherDoor.state !== 'damming') {
+            e.x += (e.x < 0 ? 1 : -1) * dt * 2.1;
+          }
+          // If the horde batters the steel wing to 0 HP, it SHATTERS & releases that half!
+          if (halfDoor.damHp <= 0) {
+            halfDoor.state = 'broken';
+            this.worldGroup.remove(halfDoor.mesh);
+            this.sfx.playExplosion(true);
+            this.shake = Math.max(this.shake, 0.85);
+            this.spawnParticles(halfDoor.hingeX, 1.4, s.z, 0xff4757, 28, 1.7);
+            this.spawnImpactRing(halfDoor.hingeX, 1.3, s.z, 0xff3b5c, 5.2);
+            this.addFloater(halfDoor.hingeX, 3.0, s.z, 'DAM SHATTERED!', '#ff3b5c');
+            for (const em of this.enemies) {
+              if (!em.dead && Math.abs(em.x) < 2.5 && em.z < s.z + 0.8) em.burstBoost = 1.5;
+            }
+          }
+        }
+      }
+
       if (e.kind === 'charger') {
         if (e.z > -45) {
           const dx = this.playerX - e.x;
           e.x += Math.sign(dx) * Math.min(Math.abs(dx), dt * 5.6);
         }
-      } else if (e.z > -16 && Math.abs(this.playerX - hordeLaneX) < 2.2) {
+      } else if (e.z > -12 && Math.abs(this.playerX - hordeLaneX) < 2.2) {
         // Only lean slightly toward player if player is actually fighting in the Enemy River lane!
         const dx = this.playerX - e.x;
         e.x += Math.sign(dx) * Math.min(Math.abs(dx), dt * 1.8);
@@ -2611,8 +3008,16 @@ class Gatebreaker3D {
     this.enemies = [];
     this.enemyShots = [];
     this.leakedCounter = 0;
+    this.siege = null;
+    this.siegeTriggered = false;
+    // Occasional Blast-Door Siege: never back-to-back, guaranteed at least once every 3 stages, ~50% otherwise!
+    const stagesSince = this.stage - this.lastSiegeStage;
+    if (this.lastSiegeStage === this.stage - 1) this.stageHasSiege = false;
+    else if (stagesSince >= 3) this.stageHasSiege = true;
+    else this.stageHasSiege = Math.random() < 0.50;
     if (this.bossLaser) this.bossLaser.visible = false;
     if (this.bossCleaveZone) this.bossCleaveZone.visible = false;
+    document.getElementById('bossBar').classList.remove('active');
 
     this.applyStageTheme(this.stage);
     this.waveStep = 0;
@@ -2652,7 +3057,7 @@ class Gatebreaker3D {
       diffPill.style.borderColor = this.diff.color;
     }
     document.getElementById('hudStageName').textContent = `STAGE ${this.stage} · ${theme.name}`;
-    document.getElementById('hudStagePct').textContent = this.bossActive ? 'BOSS FIGHT' : `${Math.floor(this.stageProgress)}%`;
+    document.getElementById('hudStagePct').textContent = this.bossActive ? 'BOSS FIGHT' : this.siege ? 'SIEGE LOCKDOWN' : `${Math.floor(this.stageProgress)}%`;
     const prog = document.getElementById('hudProgress');
     prog.style.width = `${this.bossActive ? 100 : this.stageProgress}%`;
     prog.classList.toggle('boss', this.bossActive);

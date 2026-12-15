@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createWoodBarrelTexture, drawOutlinedBadge, createBarricadeTexture, createContainerTexture } from './textures.js';
+import { createWoodBarrelTexture, drawOutlinedBadge, createBarricadeTexture, createContainerTexture, createBlastDoorTexture } from './textures.js';
 import { cloneRiggedGLB, clonePropGLB, extractInstancedMeshData } from './assets.js';
 
 const MAT = {
@@ -30,6 +30,7 @@ const BARREL_TNT_CAP_MAT = new THREE.MeshStandardMaterial({ color: 0x3b1218, rou
 const CONTAINER_GOLD_MAT = new THREE.MeshStandardMaterial({ map: createContainerTexture('gold'), roughness: 0.52, metalness: 0.25 });
 const CONTAINER_TEAL_MAT = new THREE.MeshStandardMaterial({ map: createContainerTexture('teal'), roughness: 0.48, metalness: 0.25 });
 const CONTAINER_RED_MAT = new THREE.MeshStandardMaterial({ map: createContainerTexture('red'), roughness: 0.45, metalness: 0.28 });
+const BLAST_DOOR_MAT = new THREE.MeshStandardMaterial({ map: createBlastDoorTexture(), roughness: 0.42, metalness: 0.55 });
 
 // =========================================================================
 // 1. RIGGED KENNEY 3D PLAYER SOLDIER (Skeletal Sprint Animation + Blue Helmet + Blaster!)
@@ -385,6 +386,20 @@ export function updateDominoVisual(dominoGroup, d) {
     bgFill = 'rgba(225, 36, 72, 0.82)';
     borderColor = '#fda4af';
     subTxt = 'DRAIN!';
+  } else if (d.jackpot) {
+    postHex = 0xfacc15;
+    bgFill = 'rgba(250, 204, 21, 0.90)';
+    borderColor = '#fef08a';
+    if (d.kind === 'chopper') {
+      mainTxt = 'GUNSHIP';
+      subTxt = 'JACKPOT!';
+    } else if (d.kind === 'dmg') {
+      mainTxt = `+${d.value}%`;
+      subTxt = 'JACKPOT DMG';
+    } else {
+      mainTxt = `+${d.value}`;
+      subTxt = 'JACKPOT!';
+    }
   } else if (d.kind === 'od') {
     postHex = 0xf59e0b;
     bgFill = 'rgba(245, 168, 22, 0.82)';
@@ -870,4 +885,125 @@ export function createBossCleaveZoneMesh(width = 7.2, depth = 7.4) {
   g.visible = false;
   g.userData = { fill, width, depth };
   return g;
+}
+
+// =========================================================================
+// 12. HINGED 90° L-SHAPED BLAST-DOOR WING FOR MID-STAGE SIEGE LOCKDOWN!
+// =========================================================================
+export function createBlastDoorWingMesh(side = 'left', hp = 1, isHeavy = false) {
+  const root = new THREE.Group();
+  const sign = side === 'left' ? -1 : 1; // Side-lane direction outward from inner hinge
+  const h = 2.45;
+  const sideW = 4.35; // Spans side lane from inner divider (+/-2.2) to outer curb (+/-6.55)
+  const damW = 2.30;  // Swings 90 deg to cover half of the center Enemy River!
+
+  // Heavy Cylindrical Industrial Hinge Pillar right on the inner lane divider
+  const hinge = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.32, 0.36, h + 0.32, 12),
+    MAT.gunMetal
+  );
+  hinge.position.set(0, (h + 0.32) * 0.5, 0);
+  hinge.castShadow = true;
+  root.add(hinge);
+
+  // Brass/steel hinge rings
+  [0.55, 1.35, 2.15].forEach((ry) => {
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.16, 12), MAT.chrome);
+    ring.position.y = ry;
+    root.add(ring);
+  });
+
+  // Rotating L-Bracket Pivot Group!
+  // Closed (rotY = 0): frontLeaf blocks side lane; damLeaf hugs inner lane edge (-Z).
+  // Swung Open (rotY = -PI/2 left, +PI/2 right): frontLeaf tucks back (-Z), damLeaf seals half of center lane!
+  const doorPivot = new THREE.Group();
+  root.add(doorPivot);
+
+  // Front Leaf (blocks side lane when closed)
+  const frontLeaf = new THREE.Mesh(new THREE.BoxGeometry(sideW, h, 0.46), BLAST_DOOR_MAT);
+  frontLeaf.position.set(sign * sideW * 0.5, h * 0.5, 0);
+  frontLeaf.castShadow = true;
+  frontLeaf.receiveShadow = true;
+  doorPivot.add(frontLeaf);
+
+  // Dam Leaf (sits at 90 deg to frontLeaf; becomes the steel dam across center horde when pivoted!)
+  const damLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.46, h, damW), BLAST_DOOR_MAT);
+  damLeaf.position.set(0, h * 0.5, -damW * 0.5);
+  damLeaf.castShadow = true;
+  damLeaf.receiveShadow = true;
+  doorPivot.add(damLeaf);
+
+  // Bold Cartoon HP Badge on the front leaf (e.g. "1" or "666")
+  const hpCanvas = document.createElement('canvas');
+  hpCanvas.width = 320;
+  hpCanvas.height = 176;
+  drawOutlinedBadge(hpCanvas, `${Math.ceil(hp)}`, isHeavy ? 'JACKPOT' : 'OPEN', {
+    mainSize: 118,
+    subSize: 32,
+    mainColor: '#ffffff',
+    subColor: isHeavy ? '#fde047' : '#7be8ff',
+    strokeWidth: 18
+  });
+  const hpTex = new THREE.CanvasTexture(hpCanvas);
+  hpTex.colorSpace = THREE.SRGBColorSpace;
+  const hpSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: hpTex, depthTest: false }));
+  hpSprite.position.set(sign * sideW * 0.5, h * 0.54, 0.45);
+  hpSprite.scale.set(2.9, 1.6, 1);
+  hpSprite.renderOrder = 7;
+  doorPivot.add(hpSprite);
+
+  // Live Dam Integrity Bar floating over the center wing once slammed shut!
+  const damBarGroup = new THREE.Group();
+  damBarGroup.position.set(-sign * damW * 0.5, h + 0.55, 0.1);
+  const barBg = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.0, 0.30),
+    new THREE.MeshBasicMaterial({ color: 0x09111f, side: THREE.DoubleSide })
+  );
+  const barFillMat = new THREE.MeshBasicMaterial({ color: 0x38e8ff, side: THREE.DoubleSide });
+  const barFill = new THREE.Mesh(new THREE.PlaneGeometry(1.88, 0.20), barFillMat);
+  barFill.position.z = 0.02;
+  damBarGroup.add(barBg, barFill);
+  damBarGroup.visible = false;
+  root.add(damBarGroup);
+
+  root.userData = {
+    doorPivot,
+    frontLeaf,
+    damLeaf,
+    hpCanvas,
+    hpTex,
+    hpSprite,
+    damBarGroup,
+    barFill,
+    barFillMat,
+    isHeavy,
+    side
+  };
+  return root;
+}
+
+export function updateBlastDoorVisual(doorRoot, door) {
+  const { hpCanvas, hpTex, hpSprite, damBarGroup, barFill, barFillMat, isHeavy } = doorRoot.userData;
+  if (door.state === 'closed') {
+    hpSprite.visible = true;
+    damBarGroup.visible = false;
+    drawOutlinedBadge(hpCanvas, `${Math.max(0, Math.ceil(door.hp))}`, isHeavy ? 'JACKPOT' : 'OPEN', {
+      mainSize: 118,
+      subSize: 32,
+      mainColor: '#ffffff',
+      subColor: isHeavy ? '#fde047' : '#7be8ff',
+      strokeWidth: 18
+    });
+    hpTex.needsUpdate = true;
+  } else if (door.state === 'damming') {
+    hpSprite.visible = false;
+    damBarGroup.visible = true;
+    const pct = Math.max(0.02, Math.min(1, door.damHp / door.damMaxHp));
+    barFill.scale.x = pct;
+    barFill.position.x = -(1 - pct) * 0.94;
+    barFillMat.color.setHex(pct > 0.5 ? 0x38e8ff : pct > 0.25 ? 0xfacc15 : 0xff3b5c);
+  } else {
+    hpSprite.visible = false;
+    damBarGroup.visible = false;
+  }
 }
