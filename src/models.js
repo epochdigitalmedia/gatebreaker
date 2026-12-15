@@ -287,18 +287,23 @@ export function createGatePanelMesh(width = 4.6) {
 }
 
 export function updateGateVisual(gateGroup, gateData) {
-  const { postMat, textCanvas, textTex } = gateGroup.userData;
+  const { postMat, textCanvas, textTex, panel } = gateGroup.userData;
   const positive = gateData.value > 0;
   const isMul = gateData.kind === 'mul';
   const isShield = gateData.kind === 'shield';
   const isOd = gateData.kind === 'od';
   const isTradeoff = gateData.kind === 'tradeoff';
+  const locked = !!gateData.locked;
 
   let postHex = 0x2596ff;
   let bgFill = 'rgba(30, 152, 255, 0.70)';
   let borderColor = '#7be8ff';
 
-  if (isTradeoff) {
+  if (locked) {
+    postHex = 0x475569;
+    bgFill = positive ? 'rgba(51, 65, 85, 0.62)' : 'rgba(120, 32, 48, 0.66)';
+    borderColor = '#94a3b8';
+  } else if (isTradeoff) {
     postHex = 0xa855f7;
     bgFill = 'rgba(139, 44, 214, 0.78)';
     borderColor = '#fde047';
@@ -316,38 +321,39 @@ export function updateGateVisual(gateGroup, gateData) {
     borderColor = '#6ee7b7';
   }
   postMat.color.setHex(postHex);
+  if (panel && panel.material) panel.material.opacity = locked ? 0.76 : 0.92;
 
   let mainTxt = '';
   let subTxt = '';
   if (gateData.kind === 'add') {
     mainTxt = gateData.value >= 0 ? `+${gateData.value}` : `${gateData.value}`;
-    subTxt = gateData.value < 0 ? 'SHOOT TO FLIP!' : 'SQUAD';
+    subTxt = locked ? '🔒 SQUAD LOCKED' : (gateData.value < 0 ? 'SHOOT TO FLIP!' : 'SQUAD');
   } else if (gateData.kind === 'mul') {
     mainTxt = `×${gateData.value}`;
-    subTxt = 'MULTIPLY!';
+    subTxt = locked ? '🔒 LOCKED' : 'MULTIPLY!';
   } else if (gateData.kind === 'rate') {
     mainTxt = `${gateData.value > 0 ? '+' : ''}${gateData.value}%`;
-    subTxt = gateData.value < 0 ? 'FIRE RATE · SHOOT!' : 'FIRE RATE';
+    subTxt = locked ? '🔒 FIRE RATE' : (gateData.value < 0 ? 'FIRE RATE · SHOOT!' : 'FIRE RATE');
   } else if (gateData.kind === 'dmg') {
     mainTxt = `${gateData.value > 0 ? '+' : ''}${gateData.value}%`;
-    subTxt = gateData.value < 0 ? 'DAMAGE · SHOOT!' : 'DAMAGE';
+    subTxt = locked ? '🔒 DAMAGE' : (gateData.value < 0 ? 'DAMAGE · SHOOT!' : 'DAMAGE');
   } else if (gateData.kind === 'shield') {
     mainTxt = `+${gateData.value}`;
-    subTxt = 'SHIELDS';
+    subTxt = locked ? '🔒 SHIELDS' : 'SHIELDS';
   } else if (gateData.kind === 'od') {
     mainTxt = `+${gateData.value}%`;
-    subTxt = 'OVERDRIVE';
+    subTxt = locked ? '🔒 OVERDRIVE' : 'OVERDRIVE';
   } else if (gateData.kind === 'tradeoff') {
     mainTxt = `+${gateData.value}% DMG`;
-    subTxt = `-${gateData.squadCostPct}% SQUAD`;
+    subTxt = locked ? `🔒 -${gateData.squadCostPct}% SQUAD` : `-${gateData.squadCostPct}% SQUAD`;
   }
 
   drawOutlinedBadge(textCanvas, mainTxt, subTxt, {
     bgFill, borderColor, borderWidth: 14,
     mainSize: isTradeoff ? 86 : 118,
-    subSize: isTradeoff ? 44 : 38,
-    mainColor: isTradeoff ? '#fde047' : '#ffffff',
-    subColor: isTradeoff ? '#fda4af' : (positive ? '#f0fdf4' : '#ffe4e6'),
+    subSize: isTradeoff ? 42 : 36,
+    mainColor: locked ? '#cbd5e1' : (isTradeoff ? '#fde047' : '#ffffff'),
+    subColor: locked ? '#cbd5e1' : (isTradeoff ? '#fda4af' : (positive ? '#f0fdf4' : '#ffe4e6')),
     strokeWidth: 20
   });
   textTex.needsUpdate = true;

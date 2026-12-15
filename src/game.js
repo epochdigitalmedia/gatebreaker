@@ -647,7 +647,10 @@ class Gatebreaker3D {
   // =========================================================================
   spawnGatePair(z = Z_SPAWN, friendly = false) {
     const diff = this.diff;
-    const dpsEst = Math.max(45, this.squad * this.weapon.dmg * (1 / this.weapon.cooldown) * this.damageMult * this.fireRateMult);
+    // Compute TRUE total DPS (including pellets + companion vehicles) so gates never auto-max instantly!
+    const squadDps = this.squad * this.weapon.dmg * this.weapon.pellets * (1 / this.weapon.cooldown) * this.damageMult * this.fireRateMult;
+    const vehDps = this.vehicles.reduce((sum, v) => sum + (v.type === 'cannon' ? 115 : 122) * this.damageMult * this.fireRateMult * (1 + this.stage * 0.35), 0);
+    const trueDps = Math.max(55, squadDps + vehDps);
 
     const pool = this.squad >= 220
       ? ['dmg', 'rate', 'shield', 'od', 'add']
@@ -696,43 +699,49 @@ class Gatebreaker3D {
       let value = 0;
       let maxValue = 0;
       let squadCostPct = 0;
-      let stepHp = dpsEst * 0.14;
+      // Calibrated for ~3.5s active shooting window (z >= -52): focused fire climbs meaningfully without hitting max every time!
+      let stepHp = trueDps * 0.25;
 
       if (kind === 'add') {
         value = startRed
           ? -(6 + Math.floor(Math.random() * (10 + this.stage * 4)))
           : (5 + Math.floor(Math.random() * (7 + this.stage * 2)));
-        maxValue = 28 + this.stage * 10;
+        maxValue = 30 + this.stage * 10;
+        stepHp = trueDps * 0.25;
       } else if (kind === 'mul') {
         value = 2;
         maxValue = 4;
-        stepHp = dpsEst * 1.15;
+        // Requires ~2.9s of focused fire just to bump ×2 -> ×3; ×4 only reachable with Overdrive or Gate Breacher!
+        stepHp = trueDps * 2.9;
       } else if (kind === 'rate') {
         value = startRed ? -20 : (10 + Math.floor(Math.random() * 2) * 5);
-        maxValue = 40;
-        stepHp = dpsEst * 0.24;
+        maxValue = 45;
+        stepHp = trueDps * 0.68;
       } else if (kind === 'dmg') {
         value = startRed ? -20 : (15 + Math.floor(Math.random() * 2) * 5);
-        maxValue = 55;
-        stepHp = dpsEst * 0.24;
+        maxValue = 60;
+        stepHp = trueDps * 0.68;
       } else if (kind === 'shield') {
         value = 2;
-        maxValue = 7;
-        stepHp = dpsEst * 0.55;
+        maxValue = 6;
+        stepHp = trueDps * 1.2;
       } else if (kind === 'od') {
         value = 25;
         maxValue = 80;
-        stepHp = dpsEst * 0.22;
+        stepHp = trueDps * 0.65;
       } else if (kind === 'tradeoff') {
         value = 65;
         maxValue = 95;
         squadCostPct = 30;
-        stepHp = dpsEst * 0.4;
+        stepHp = trueDps * 1.15;
       }
 
       const mesh = createGatePanelMesh(gateW);
       mesh.position.set(baseX, 0, z);
-      const gateData = { side, baseX, x: baseX, width: gateW, kind, value, maxValue, squadCostPct, hpAccum: 0, stepHp: Math.max(16, stepHp), bounce: 0, mesh };
+      const gateData = {
+        side, baseX, x: baseX, width: gateW, kind, value, maxValue, squadCostPct,
+        hpAccum: 0, stepHp: Math.max(20, stepHp), ticks: 0, locked: false, bounce: 0, mesh
+      };
       updateGateVisual(mesh, gateData);
       this.worldGroup.add(mesh);
       return gateData;
@@ -745,6 +754,7 @@ class Gatebreaker3D {
       left,
       right,
       resolved: false,
+      committedSide: null,
       sliding: isSliding,
       slidePhase: Math.random() * Math.PI * 2,
       slideSpeed: 2.0 + Math.random() * 0.8,
@@ -1455,7 +1465,7 @@ class Gatebreaker3D {
 
       let consumed = false;
 
-      // 1. Gates (handles sliding gates via exact gate X/width bounds!)
+      // 1. Gates (active charge window z >= -52 + One-Side Commitment Lock so you can't max both!)
       for (const pair of this.gatePairs) {
         if (pair.resolved) continue;
         if (Math.abs(b.z - pair.z) < 1.35) {
@@ -1463,6 +1473,23 @@ class Gatebreaker3D {
           if (Math.abs(b.x - pair.left.x) <= pair.left.width * 0.52) g = pair.left;
           else if (Math.abs(b.x - pair.right.x) <= pair.right.width * 0.52) g = pair.right;
           if (!g) continue;
+
+          // Ignore off-screen fog shots before player can read both gates
+          if (pair.z < -52) {
+            if (b.pierce > 0) b.pierce--;
+            else consumed = true;
+            break;
+          }
+
+          // Locked sibling gate blocks upgrade bullets (can still be walked through at its frozen value)
+          if (g.locked) {
+            this.sfx.playArmorClink();
+            this.spawnParticles(b.x, 1.1, pair.z, 0x94a3b8, 2, 0.45);
+            if (b.pierce > 0) b.pierce--;
+            else consumed = true;
+            break;
+          }
+
           g.bounce = 1.0;
           g.hpAccum += b.dmg * this.gatePowerMult;
           let changed = false;
@@ -1471,6 +1498,7 @@ class Gatebreaker3D {
             const prev = g.value;
             const inc = (g.kind === 'rate' || g.kind === 'dmg' || g.kind === 'od' || g.kind === 'tradeoff') ? 5 : 1;
             g.value = Math.min(g.maxValue, g.value + inc);
+            g.ticks++;
             changed = true;
             if (prev < 0 && g.value >= 0) {
               if (g.value === 0) g.value = inc;
@@ -1480,6 +1508,15 @@ class Gatebreaker3D {
               this.addFloater(g.x, 2.7, pair.z, 'FLIPPED!', '#38e8ff');
             } else {
               this.sfx.playGateTick(g.value > 0);
+            }
+
+            // Commit to this gate once upgraded (2 ticks on fast-tick gates or 1 tick on mul/shield/flip) -> LOCK sibling!
+            const commitThreshold = (g.kind === 'mul' || g.kind === 'shield' || g.kind === 'tradeoff') ? 1 : 2;
+            if (!pair.committedSide && g.ticks >= commitThreshold) {
+              pair.committedSide = g.side;
+              const other = g.side === 'left' ? pair.right : pair.left;
+              other.locked = true;
+              updateGateVisual(other.mesh, other);
             }
           }
           if (changed) updateGateVisual(g.mesh, g);
