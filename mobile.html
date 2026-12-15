@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en" data-platform="mobile">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="theme-color" content="#101829" />
+<title>GATEBREAKER 3D — Mobile</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23101a2e'/><text x='50%' y='54%' dominant-baseline='middle' text-anchor='middle' font-size='38'>🎯</text></svg>" />
+<style>
+  :root {
+    --panel: rgba(12, 18, 32, 0.86);
+    --border: rgba(255, 255, 255, 0.22);
+    --cyan: #38e8ff;
+    --gold: #fde047;
+    --green: #4ade80;
+    --red: #ff3b5c;
+    --text: #f8fafc;
+    --muted: #b0c0d8;
+  }
+
+  * {
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overflow: hidden; overscroll-behavior: none; touch-action: none;
+    background: #d9be9b; color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+
+  #gameCanvas {
+    display: block; width: 100vw; height: 100dvh; touch-action: none;
+  }
+
+  #hud {
+    position: fixed; inset: 0; pointer-events: none;
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: calc(10px + env(safe-area-inset-top)) 10px calc(14px + env(safe-area-inset-bottom));
+  }
+
+  .m-top {
+    display: flex; flex-direction: column; gap: 6px;
+  }
+
+  .m-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  }
+
+  .m-stats { display: flex; gap: 6px; }
+  .m-pill {
+    background: var(--panel); border: 1.5px solid var(--border);
+    border-radius: 10px; padding: 4px 9px; text-align: center; min-width: 62px;
+  }
+  .m-lbl { font-size: 9px; font-weight: 800; letter-spacing: 0.08em; color: var(--muted); text-transform: uppercase; }
+  .m-val { font-size: 16px; font-weight: 900; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .m-val.cyan { color: var(--cyan); }
+  .m-val.gold { color: var(--gold); }
+  .m-val.green { color: var(--green); }
+
+  .m-actions { display: flex; gap: 6px; pointer-events: auto; align-items: center; }
+  #hudDiffBadge {
+    font-size: 9.5px; font-weight: 900; padding: 5px 8px; border-radius: 8px;
+    background: var(--panel); border: 1.5px solid #fde047; color: #fde047;
+  }
+  .icon-btn {
+    background: var(--panel); border: 1.5px solid var(--border); color: var(--text);
+    border-radius: 10px; padding: 7px 10px; font-size: 12px; font-weight: 900; cursor: pointer;
+  }
+
+  .m-stage {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 5px 10px;
+  }
+  .m-stage-hdr {
+    display: flex; justify-content: space-between; font-size: 10px; font-weight: 800;
+    letter-spacing: 0.06em; margin-bottom: 4px;
+  }
+  .stage-name { color: var(--gold); }
+  .stage-meta { color: var(--muted); }
+  .progress-track { height: 7px; background: rgba(255,255,255,0.16); border-radius: 999px; overflow: hidden; }
+  .progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #2589ff, #38e8ff); transition: width 0.12s linear; }
+  .progress-fill.boss { background: linear-gradient(90deg, #ff3b5c, #fb923c); }
+
+  #bossBar {
+    position: fixed; top: calc(108px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+    width: calc(100vw - 24px); background: rgba(24, 10, 16, 0.92);
+    border: 2px solid rgba(255, 59, 92, 0.85); border-radius: 12px; padding: 7px 12px;
+    display: none; pointer-events: none; z-index: 12;
+  }
+  #bossBar.active { display: block; }
+  .boss-title-row { display: flex; justify-content: space-between; font-size: 10.5px; font-weight: 900; color: #ff7b8e; margin-bottom: 4px; }
+  .boss-hp-track { height: 10px; background: rgba(255,255,255,0.15); border-radius: 999px; overflow: hidden; }
+  .boss-hp-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ef4444, #f97316, #facc15); transition: width 0.08s linear; }
+
+  /* Thumb-safe bottom bar */
+  .m-bottom {
+    display: flex; flex-direction: column; gap: 8px;
+  }
+
+  .swipe-hint {
+    text-align: center; font-size: 10px; font-weight: 800; letter-spacing: 0.14em;
+    color: rgba(255, 255, 255, 0.72); text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
+  }
+
+  .m-bottom-row {
+    display: flex; align-items: flex-end; justify-content: space-between; gap: 10px;
+  }
+
+  .weapon-mini {
+    background: var(--panel); border: 1.5px solid var(--border);
+    border-radius: 12px; padding: 7px 11px; flex: 1;
+  }
+  .weapon-row { display: flex; justify-content: space-between; align-items: center; }
+  .weapon-name { font-size: 13px; font-weight: 900; color: var(--gold); }
+  .weapon-tier { font-size: 10px; font-weight: 900; padding: 1px 6px; border-radius: 999px; background: rgba(253,224,71,0.18); color: var(--gold); }
+  .weapon-stats { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 3px; font-size: 10px; color: var(--muted); font-weight: 700; }
+  .weapon-stats b { color: var(--text); }
+
+  #btnMobileOd {
+    pointer-events: auto;
+    min-width: 126px; padding: 14px 14px; border-radius: 16px;
+    border: 2px solid rgba(255, 255, 255, 0.28);
+    background: var(--panel); color: var(--muted);
+    font-size: 13px; font-weight: 950; letter-spacing: 0.04em;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+    transition: transform 0.1s, border-color 0.2s, background 0.2s;
+  }
+  #btnMobileOd.ready {
+    background: linear-gradient(135deg, #f59e0b, #fde047);
+    color: #140d02; border-color: #ffffff;
+    box-shadow: 0 0 24px rgba(253, 224, 71, 0.65);
+    animation: pulseOd 0.9s infinite alternate;
+  }
+  #btnMobileOd.active {
+    background: linear-gradient(135deg, #2589ff, #38e8ff);
+    color: #041326; border-color: #ffffff;
+  }
+  @keyframes pulseOd { from { transform: scale(1); } to { transform: scale(1.05); } }
+
+  #banner {
+    position: fixed; top: 30%; left: 50%; transform: translate(-50%, -50%) scale(0.92);
+    font-size: 24px; font-weight: 950; letter-spacing: 0.05em; text-transform: uppercase;
+    text-align: center; width: 92vw; pointer-events: none; opacity: 0;
+    transition: opacity 0.2s, transform 0.2s;
+    -webkit-text-stroke: 1.5px #0a1020; text-shadow: 0 4px 16px rgba(0, 0, 0, 0.8); z-index: 15;
+  }
+  #banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+  /* Mobile Full-Width Modals */
+  .overlay {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(10, 16, 28, 0.72); backdrop-filter: blur(5px);
+    z-index: 25; padding: 14px; overflow-y: auto;
+  }
+  .overlay.hidden { display: none; }
+  .modal {
+    width: 100%; max-width: 440px; max-height: 92dvh; overflow-y: auto;
+    background: linear-gradient(160deg, rgba(18, 28, 48, 0.97), rgba(10, 15, 28, 0.99));
+    border: 2px solid rgba(56, 232, 255, 0.45); border-radius: 20px; padding: 18px 16px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65); text-align: center;
+  }
+  .badge-tag {
+    display: inline-block; font-size: 10px; font-weight: 900; letter-spacing: 0.12em;
+    text-transform: uppercase; color: var(--gold); background: rgba(253, 224, 71, 0.14);
+    border: 1px solid rgba(253, 224, 71, 0.42); border-radius: 999px; padding: 3px 10px; margin-bottom: 6px;
+  }
+  h1 {
+    margin: 0; font-size: 30px; font-weight: 950; letter-spacing: 0.04em;
+    background: linear-gradient(180deg, #ffffff 15%, #7be8ff 60%, #2589ff 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .subtitle { margin: 6px 0 12px; color: #c7d6ec; font-size: 13px; line-height: 1.4; }
+
+  .diff-grid { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; text-align: left; }
+  .diff-card {
+    background: rgba(255, 255, 255, 0.05); border: 2px solid rgba(255, 255, 255, 0.14);
+    border-radius: 13px; padding: 10px 12px; cursor: pointer;
+  }
+  .diff-card.selected[data-diff="arcade"] { border-color: #38e8ff; background: rgba(56, 232, 255, 0.14); }
+  .diff-card.selected[data-diff="veteran"] { border-color: #fde047; background: rgba(253, 224, 71, 0.14); }
+  .diff-card.selected[data-diff="nightmare"] { border-color: #ff3b5c; background: rgba(255, 59, 92, 0.16); }
+  .diff-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; }
+  .diff-title { font-size: 14px; font-weight: 900; }
+  .diff-card[data-diff="arcade"] .diff-title { color: #38e8ff; }
+  .diff-card[data-diff="veteran"] .diff-title { color: #fde047; }
+  .diff-card[data-diff="nightmare"] .diff-title { color: #ff6b81; }
+  .diff-pill { font-size: 10px; font-weight: 900; padding: 2px 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); }
+  .diff-desc { font-size: 11.5px; color: #c2d2ea; line-height: 1.35; }
+
+  #loadWrap { margin: 0 auto 12px; }
+  .load-track { height: 8px; background: rgba(255,255,255,0.14); border-radius: 999px; overflow: hidden; }
+  #loadFill { height: 100%; width: 0%; background: linear-gradient(90deg, #2589ff, #38e8ff); transition: width 0.12s linear; }
+  #loadText { font-size: 11px; color: var(--cyan); font-weight: 800; margin-top: 4px; }
+
+  .best-row { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; font-size: 12px; color: var(--muted); font-weight: 700; }
+  .best-row b { color: var(--text); }
+
+  .primary-btn {
+    width: 100%; background: linear-gradient(135deg, #2589ff, #38e8ff); color: #061325;
+    border: none; border-radius: 14px; padding: 14px 20px; font-size: 17px; font-weight: 950;
+    letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer;
+    box-shadow: 0 8px 24px rgba(37, 137, 255, 0.45);
+  }
+  .primary-btn:disabled { opacity: 0.55; }
+
+  .mode-link { display: inline-block; margin-top: 10px; font-size: 12px; color: var(--muted); text-decoration: none; }
+
+  .perk-grid { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+  .perk-card {
+    background: rgba(255, 255, 255, 0.07); border: 1.5px solid rgba(120, 180, 255, 0.32);
+    border-radius: 14px; padding: 12px 14px; text-align: left; display: flex; gap: 12px; align-items: center;
+  }
+  .perk-icon { font-size: 28px; }
+  .perk-title { font-size: 14px; font-weight: 900; margin-bottom: 2px; }
+  .perk-desc { font-size: 12px; color: #c0d0e8; line-height: 1.35; }
+
+  .summary-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 14px 0 16px; }
+  .summary-item { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px; padding: 10px; }
+  .summary-item .m-val { font-size: 22px; }
+</style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="hud">
+  <div class="m-top">
+    <div class="m-row">
+      <div class="m-stats">
+        <div class="m-pill"><div class="m-lbl">Squad</div><div class="m-val cyan" id="hudSquad">5</div></div>
+        <div class="m-pill"><div class="m-lbl">Score</div><div class="m-val gold" id="hudScore">0</div></div>
+        <div class="m-pill"><div class="m-lbl">Kills</div><div class="m-val green" id="hudKills">0</div></div>
+      </div>
+      <div class="m-actions">
+        <div id="hudDiffBadge">VETERAN · 1.5×</div>
+        <button class="icon-btn" id="btnMute" aria-label="Sound">🔊</button>
+        <button class="icon-btn" id="btnPause" aria-label="Pause">⏸</button>
+      </div>
+    </div>
+    <div class="m-stage">
+      <div class="m-stage-hdr">
+        <span class="stage-name" id="hudStageName">STAGE 1 · DESERT CANYON</span>
+        <span class="stage-meta" id="hudStagePct">0%</span>
+      </div>
+      <div class="progress-track"><div class="progress-fill" id="hudProgress"></div></div>
+    </div>
+  </div>
+
+  <div class="m-bottom">
+    <div class="swipe-hint">◄ SLIDE THUMB ANYWHERE TO STRAFE ►</div>
+    <div class="m-bottom-row">
+      <div class="weapon-mini">
+        <div class="weapon-row">
+          <span class="weapon-name" id="hudWeapon">PULSE RIFLE</span>
+          <span class="weapon-tier" id="hudWeaponLv">LV 1</span>
+        </div>
+        <div class="weapon-stats">
+          <span>DMG <b id="hudDmg">11</b></span>
+          <span>RATE <b id="hudRate">1.00x</b></span>
+          <span>VEH <b id="hudVehicles">0</b></span>
+          <span>SHD <b id="hudShield">0</b></span>
+        </div>
+      </div>
+      <button id="btnMobileOd">⚡ 30%</button>
+    </div>
+  </div>
+</div>
+
+<div id="bossBar">
+  <div class="boss-title-row"><span id="bossName">CRIMSON WARLORD</span><span id="bossHpText">5,000 / 5,000</span></div>
+  <div class="boss-hp-track"><div class="boss-hp-fill" id="bossHpFill"></div></div>
+</div>
+
+<div id="banner"></div>
+
+<div class="overlay" id="titleOverlay">
+  <div class="modal">
+    <div class="badge-tag">Mobile 3D Edition · Zero Ads</div>
+    <h1>GATEBREAKER 3D</h1>
+    <p class="subtitle">Slide your thumb anywhere to strafe. Squad auto-fires. Tap <b>⚡ Overdrive</b> when charged.</p>
+
+    <div class="diff-grid">
+      <div class="diff-card" data-diff="arcade">
+        <div class="diff-head"><span class="diff-title">ARCADE</span><span class="diff-pill">1× SCORE</span></div>
+        <div class="diff-desc">Classic gates, permanent vehicles, 1-phase bosses.</div>
+      </div>
+      <div class="diff-card selected" data-diff="veteran">
+        <div class="diff-head"><span class="diff-title">VETERAN</span><span class="diff-pill">1.5× · REC</span></div>
+        <div class="diff-desc">Mortar zones, double-red panic gates, armored knights, 25s fuel &amp; 2-phase laser bosses.</div>
+      </div>
+      <div class="diff-card" data-diff="nightmare">
+        <div class="diff-head"><span class="diff-title">NIGHTMARE</span><span class="diff-pill">2× SCORE</span></div>
+        <div class="diff-desc">Sliding &amp; trade-off gates, sawblades, fast chargers, greed barrels &amp; 18s fuel.</div>
+      </div>
+    </div>
+
+    <div id="loadWrap">
+      <div class="load-track"><div id="loadFill"></div></div>
+      <div id="loadText">Loading 3D models… 0%</div>
+    </div>
+
+    <div class="best-row">
+      <span><b id="bestTierLabel" style="color:var(--gold)">VETERAN</b>:</span>
+      <span>Score <b id="bestScore">0</b></span>
+      <span>Stage <b id="bestStage">1</b></span>
+      <span>Squad <b id="bestSquad">5</b></span>
+    </div>
+    <button class="primary-btn" id="btnStart" disabled>LOADING 3D PACK…</button>
+    <a class="mode-link" href="./index.html?desktop=1">Switch to Desktop Edition</a>
+  </div>
+</div>
+
+<div class="overlay hidden" id="pauseOverlay">
+  <div class="modal">
+    <div class="badge-tag">Tactical Pause</div>
+    <h1 style="font-size:28px;">PAUSED</h1>
+    <p class="subtitle">Your squad is holding the bridge.</p>
+    <div style="display:flex; flex-direction:column; gap:10px;">
+      <button class="primary-btn" id="btnResume">RESUME</button>
+      <button class="icon-btn" id="btnRestartPause" style="padding:13px;">RESTART RUN</button>
+      <button class="icon-btn" id="btnMainMenuPause" style="padding:13px;">MAIN MENU</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="perkOverlay">
+  <div class="modal">
+    <div class="badge-tag" id="perkBadge">STAGE 1 CLEARED</div>
+    <h1 style="font-size:26px;">FIELD UPGRADE</h1>
+    <p class="subtitle" style="margin-bottom:4px;">Tap one permanent buff for the next bridge.</p>
+    <div class="perk-grid" id="perkGrid"></div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="gameOverOverlay">
+  <div class="modal">
+    <div class="badge-tag" style="color:#ff7b8e; border-color:rgba(255,59,92,0.5); background:rgba(255,59,92,0.14);">SQUAD WIPED</div>
+    <h1 style="font-size:30px;">LINE BREACHED</h1>
+    <div class="summary-grid">
+      <div class="summary-item"><div class="m-lbl">Score</div><div class="m-val gold" id="goScore">0</div></div>
+      <div class="summary-item"><div class="m-lbl">Stage</div><div class="m-val cyan" id="goStage">1</div></div>
+      <div class="summary-item"><div class="m-lbl">Kills</div><div class="m-val green" id="goKills">0</div></div>
+      <div class="summary-item"><div class="m-lbl">Peak Squad</div><div class="m-val" id="goPeakSquad">5</div></div>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:10px;">
+      <button class="primary-btn" id="btnRetry">RUN IT BACK</button>
+      <button class="icon-btn" id="btnChangeDiff" style="padding:13px;">CHANGE DIFFICULTY</button>
+    </div>
+  </div>
+</div>
+
+<script src="./game.bundle.js"></script>
+</body>
+</html>

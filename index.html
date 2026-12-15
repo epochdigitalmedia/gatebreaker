@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en" data-platform="desktop">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>GATEBREAKER 3D — Bridge Squad Shooter</title>
+<meta name="description" content="The actual 3D bridge squad shooter from those mobile ads — zero base-building, zero ads, 100% arcade action on PC & mobile." />
+<meta property="og:title" content="GATEBREAKER 3D — Bridge Squad Shooter" />
+<meta property="og:description" content="Strafe the bridge, flip red gates blue, crack weapon barrels, and crush giant shield bosses." />
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23101a2e'/><text x='50%' y='54%' dominant-baseline='middle' text-anchor='middle' font-size='38'>🎯</text></svg>" />
+<script>
+  // Auto-detect mobile devices and route to the dedicated portrait Mobile Edition (override with ?desktop=1)
+  (function () {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('desktop')) return;
+    if (params.has('mobile')) {
+      window.location.replace('./mobile.html' + window.location.search);
+      return;
+    }
+    const uaMobile = /Android|iPhone|iPad|iPod|IEMobile|Opera Mini|Mobile/i.test(navigator.userAgent);
+    const coarseSmall = window.matchMedia && window.matchMedia('(pointer: coarse)').matches && Math.min(window.innerWidth, window.innerHeight) <= 920;
+    if (uaMobile || coarseSmall) {
+      window.location.replace('./mobile.html');
+    }
+  })();
+</script>
+<style>
+  :root {
+    --panel: rgba(15, 22, 36, 0.84);
+    --border: rgba(255, 255, 255, 0.22);
+    --cyan: #38e8ff;
+    --gold: #fde047;
+    --green: #4ade80;
+    --red: #ff3b5c;
+    --text: #f8fafc;
+    --muted: #b0c0d8;
+  }
+
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    background: #d9be9b; color: var(--text);
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+  #gameCanvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+
+  #hud {
+    position: fixed; inset: 0; pointer-events: none;
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: 16px 20px;
+  }
+  .hud-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+  .stat-cluster { display: flex; gap: 10px; }
+  .pill {
+    background: var(--panel); border: 1.5px solid var(--border); backdrop-filter: blur(8px);
+    border-radius: 13px; padding: 7px 14px; min-width: 96px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  }
+  .pill-label { font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); font-weight: 800; }
+  .pill-value { font-size: 22px; font-weight: 900; line-height: 1.1; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .pill-value.cyan { color: var(--cyan); }
+  .pill-value.gold { color: var(--gold); }
+  .pill-value.green { color: var(--green); }
+
+  .stage-bar-wrap {
+    flex: 1; max-width: 420px; background: var(--panel); border: 1.5px solid var(--border);
+    backdrop-filter: blur(8px); border-radius: 13px; padding: 9px 14px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  }
+  .stage-header { display: flex; justify-content: space-between; font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 6px; }
+  .stage-name { color: var(--gold); }
+  .stage-meta { color: var(--muted); }
+  .progress-track { height: 10px; background: rgba(255, 255, 255, 0.16); border-radius: 999px; overflow: hidden; }
+  .progress-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #2589ff, #38e8ff); transition: width 0.12s linear; }
+  .progress-fill.boss { background: linear-gradient(90deg, #ff3b5c, #fb923c); }
+
+  .hud-controls { display: flex; gap: 8px; pointer-events: auto; }
+  #hudDiffBadge {
+    font-size: 11px; font-weight: 900; letter-spacing: 0.08em; padding: 6px 11px;
+    border-radius: 10px; background: var(--panel); border: 1.5px solid #fde047; color: #fde047;
+    display: flex; align-items: center;
+  }
+  .icon-btn {
+    background: var(--panel); border: 1.5px solid var(--border); color: var(--text);
+    border-radius: 10px; padding: 8px 12px; font-size: 12px; font-weight: 800; cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28); transition: transform 0.1s, border-color 0.15s;
+  }
+  .icon-btn:hover { border-color: var(--cyan); transform: translateY(-1px); }
+
+  #bossBar {
+    position: fixed; top: 82px; left: 50%; transform: translateX(-50%);
+    width: min(540px, 86vw); background: rgba(24, 10, 16, 0.9);
+    border: 2px solid rgba(255, 59, 92, 0.8); border-radius: 14px; padding: 10px 16px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45); display: none; pointer-events: none;
+  }
+  #bossBar.active { display: block; }
+  .boss-title-row { display: flex; justify-content: space-between; font-size: 12px; font-weight: 900; letter-spacing: 0.1em; text-transform: uppercase; color: #ff7b8e; margin-bottom: 6px; }
+  .boss-hp-track { height: 14px; background: rgba(255, 255, 255, 0.15); border-radius: 999px; overflow: hidden; }
+  .boss-hp-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ef4444, #f97316, #facc15); transition: width 0.08s linear; }
+
+  .hud-bottom { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+  .weapon-card {
+    background: var(--panel); border: 1.5px solid var(--border); backdrop-filter: blur(8px);
+    border-radius: 14px; padding: 10px 16px; min-width: 245px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+  .weapon-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .weapon-name { font-size: 16px; font-weight: 900; color: var(--gold); }
+  .weapon-tier { font-size: 11px; font-weight: 900; padding: 2px 8px; border-radius: 999px; background: rgba(253, 224, 71, 0.18); color: var(--gold); border: 1px solid rgba(253, 224, 71, 0.45); }
+  .weapon-stats { display: flex; gap: 12px; margin-top: 6px; font-size: 11px; color: var(--muted); font-weight: 700; }
+  .weapon-stats b { color: var(--text); }
+
+  .overdrive-card {
+    background: var(--panel); border: 1.5px solid var(--border); backdrop-filter: blur(8px);
+    border-radius: 14px; padding: 10px 16px; width: 265px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+  .overdrive-card.ready { border-color: var(--gold); box-shadow: 0 0 24px rgba(253, 224, 71, 0.45); }
+  .od-header { display: flex; justify-content: space-between; font-size: 11px; font-weight: 900; letter-spacing: 0.08em; margin-bottom: 6px; }
+  .od-track { height: 10px; background: rgba(255, 255, 255, 0.14); border-radius: 999px; overflow: hidden; }
+  .od-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #f97316, #fde047); transition: width 0.1s linear; }
+  .od-hint { margin-top: 5px; font-size: 11px; color: var(--muted); font-weight: 700; }
+  .overdrive-card.ready .od-hint { color: var(--gold); font-weight: 900; }
+
+  #banner {
+    position: fixed; top: 28%; left: 50%; transform: translate(-50%, -50%) scale(0.92);
+    font-size: 34px; font-weight: 950; letter-spacing: 0.06em; text-transform: uppercase;
+    white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 0.2s, transform 0.2s;
+    -webkit-text-stroke: 2px #0a1020; text-shadow: 0 6px 22px rgba(0, 0, 0, 0.75); z-index: 15;
+  }
+  #banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+
+  .overlay {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(12, 18, 30, 0.62); backdrop-filter: blur(5px); z-index: 20; padding: 20px;
+  }
+  .overlay.hidden { display: none; }
+  .modal {
+    width: min(760px, 95vw);
+    background: linear-gradient(160deg, rgba(18, 28, 48, 0.96), rgba(10, 15, 28, 0.98));
+    border: 2px solid rgba(56, 232, 255, 0.45); border-radius: 22px; padding: 24px 28px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6); text-align: center;
+  }
+  .badge-tag {
+    display: inline-block; font-size: 11px; font-weight: 900; letter-spacing: 0.14em;
+    text-transform: uppercase; color: var(--gold); background: rgba(253, 224, 71, 0.14);
+    border: 1px solid rgba(253, 224, 71, 0.42); border-radius: 999px; padding: 4px 12px; margin-bottom: 10px;
+  }
+  h1 {
+    margin: 0; font-size: 44px; font-weight: 950; letter-spacing: 0.05em;
+    background: linear-gradient(180deg, #ffffff 15%, #7be8ff 60%, #2589ff 100%);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .subtitle { margin: 8px 0 14px; color: #c7d6ec; font-size: 15px; line-height: 1.5; }
+
+  .diff-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 14px 0 18px; text-align: left; }
+  .diff-card {
+    background: rgba(255, 255, 255, 0.045); border: 2px solid rgba(255, 255, 255, 0.14);
+    border-radius: 14px; padding: 12px 13px; cursor: pointer;
+    transition: transform 0.12s, border-color 0.15s, background 0.15s, box-shadow 0.15s;
+  }
+  .diff-card:hover { transform: translateY(-2px); background: rgba(255, 255, 255, 0.08); }
+  .diff-card.selected[data-diff="arcade"] { border-color: #38e8ff; background: rgba(56, 232, 255, 0.12); box-shadow: 0 0 20px rgba(56, 232, 255, 0.25); }
+  .diff-card.selected[data-diff="veteran"] { border-color: #fde047; background: rgba(253, 224, 71, 0.12); box-shadow: 0 0 20px rgba(253, 224, 71, 0.25); }
+  .diff-card.selected[data-diff="nightmare"] { border-color: #ff3b5c; background: rgba(255, 59, 92, 0.14); box-shadow: 0 0 22px rgba(255, 59, 92, 0.3); }
+  .diff-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .diff-title { font-size: 15px; font-weight: 900; letter-spacing: 0.06em; }
+  .diff-card[data-diff="arcade"] .diff-title { color: #38e8ff; }
+  .diff-card[data-diff="veteran"] .diff-title { color: #fde047; }
+  .diff-card[data-diff="nightmare"] .diff-title { color: #ff6b81; }
+  .diff-pill { font-size: 10px; font-weight: 900; padding: 2px 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); color: var(--text); }
+  .diff-list { margin: 0; padding-left: 15px; font-size: 11.5px; color: #c2d2ea; line-height: 1.42; }
+
+  #loadWrap { max-width: 340px; margin: 0 auto 14px; }
+  .load-track { height: 8px; background: rgba(255,255,255,0.14); border-radius: 999px; overflow: hidden; }
+  #loadFill { height: 100%; width: 0%; background: linear-gradient(90deg, #2589ff, #38e8ff); transition: width 0.12s linear; }
+  #loadText { font-size: 11px; color: var(--cyan); font-weight: 800; margin-top: 5px; }
+
+  .best-row { display: flex; justify-content: center; gap: 18px; margin-bottom: 18px; font-size: 13px; color: var(--muted); font-weight: 700; }
+  .best-row b { color: var(--text); }
+
+  .primary-btn {
+    background: linear-gradient(135deg, #2589ff, #38e8ff); color: #061325; border: none;
+    border-radius: 14px; padding: 15px 38px; font-size: 18px; font-weight: 900;
+    letter-spacing: 0.08em; text-transform: uppercase; cursor: pointer;
+    box-shadow: 0 10px 28px rgba(37, 137, 255, 0.45); transition: transform 0.12s, filter 0.15s;
+  }
+  .primary-btn:hover:not(:disabled) { transform: translateY(-2px) scale(1.02); filter: brightness(1.06); }
+  .primary-btn:disabled { opacity: 0.55; cursor: wait; }
+
+  .mode-link { display: inline-block; margin-top: 12px; font-size: 12px; color: var(--muted); text-decoration: none; }
+  .mode-link:hover { color: var(--cyan); text-decoration: underline; }
+
+  .perk-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 18px; }
+  .perk-card {
+    background: rgba(255, 255, 255, 0.06); border: 1.5px solid rgba(120, 180, 255, 0.28);
+    border-radius: 16px; padding: 18px 16px; cursor: pointer; text-align: left;
+    transition: transform 0.14s, border-color 0.14s, background 0.14s;
+  }
+  .perk-card:hover { transform: translateY(-4px); border-color: var(--gold); background: rgba(253, 224, 71, 0.1); }
+  .perk-icon { font-size: 30px; margin-bottom: 10px; }
+  .perk-title { font-size: 16px; font-weight: 900; margin-bottom: 6px; }
+  .perk-desc { font-size: 13px; color: #c0d0e8; line-height: 1.4; }
+
+  .summary-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 18px 0 24px; }
+  .summary-item { background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px; padding: 12px; }
+  .summary-item .pill-value { font-size: 26px; }
+</style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="hud">
+  <div class="hud-top">
+    <div class="stat-cluster">
+      <div class="pill"><div class="pill-label">Squad</div><div class="pill-value cyan" id="hudSquad">5</div></div>
+      <div class="pill"><div class="pill-label">Score</div><div class="pill-value gold" id="hudScore">0</div></div>
+      <div class="pill"><div class="pill-label">Kills</div><div class="pill-value green" id="hudKills">0</div></div>
+    </div>
+    <div class="stage-bar-wrap">
+      <div class="stage-header">
+        <span class="stage-name" id="hudStageName">STAGE 1 · DESERT CANYON HIGHWAY</span>
+        <span class="stage-meta" id="hudStagePct">0%</span>
+      </div>
+      <div class="progress-track"><div class="progress-fill" id="hudProgress"></div></div>
+    </div>
+    <div class="hud-controls">
+      <div id="hudDiffBadge">VETERAN · 1.5×</div>
+      <button class="icon-btn" id="btnInputMode">Mouse: Follow</button>
+      <button class="icon-btn" id="btnMute">SFX: On</button>
+      <button class="icon-btn" id="btnPause">Pause</button>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="weapon-card">
+      <div class="weapon-row">
+        <div class="weapon-name" id="hudWeapon">PULSE RIFLE</div>
+        <div class="weapon-tier" id="hudWeaponLv">LV 1</div>
+      </div>
+      <div class="weapon-stats">
+        <span>DMG <b id="hudDmg">11</b></span>
+        <span>RATE <b id="hudRate">1.00x</b></span>
+        <span>VEHICLES <b id="hudVehicles">0</b></span>
+        <span>SHIELD <b id="hudShield">0</b></span>
+      </div>
+    </div>
+
+    <div class="overdrive-card" id="odCard">
+      <div class="od-header"><span>OVERDRIVE</span><span id="hudOdPct">30%</span></div>
+      <div class="od-track"><div class="od-fill" id="hudOdFill"></div></div>
+      <div class="od-hint" id="hudOdHint">Shoot enemies &amp; barrels to charge</div>
+    </div>
+  </div>
+</div>
+
+<div id="bossBar">
+  <div class="boss-title-row"><span id="bossName">CRIMSON WARLORD</span><span id="bossHpText">5,000 / 5,000</span></div>
+  <div class="boss-hp-track"><div class="boss-hp-fill" id="bossHpFill"></div></div>
+</div>
+
+<div id="banner"></div>
+
+<div class="overlay" id="titleOverlay">
+  <div class="modal">
+    <div class="badge-tag">Real 3D GLB Models · Zero Base-Building</div>
+    <h1>GATEBREAKER 3D</h1>
+    <p class="subtitle">
+      Strafe with <b>Mouse</b> or <b>A/D/←→</b> · Auto-fire · <b>Space / Right-Click</b> for Overdrive.
+    </p>
+
+    <div class="diff-grid">
+      <div class="diff-card" data-diff="arcade">
+        <div class="diff-head"><span class="diff-title">ARCADE</span><span class="diff-pill">1× SCORE</span></div>
+        <ul class="diff-list">
+          <li>Classic multiplier gates</li>
+          <li>Permanent vehicles</li>
+          <li>1-phase bosses · chill scaling</li>
+        </ul>
+      </div>
+      <div class="diff-card selected" data-diff="veteran">
+        <div class="diff-head"><span class="diff-title">VETERAN</span><span class="diff-pill">1.5× · REC</span></div>
+        <ul class="diff-list">
+          <li>Mortar danger zones &amp; double-red panic gates</li>
+          <li>Armored knights &amp; 25s vehicle fuel</li>
+          <li>2-phase bosses (laser sweep + TNT counterplay)</li>
+        </ul>
+      </div>
+      <div class="diff-card" data-diff="nightmare">
+        <div class="diff-head"><span class="diff-title">NIGHTMARE</span><span class="diff-pill">2× SCORE</span></div>
+        <ul class="diff-list">
+          <li>Sliding gates &amp; glass-cannon trade-offs</li>
+          <li>Lateral sawblades, chargers &amp; greed barrels</li>
+          <li>18s vehicle fuel · brutal collision hits</li>
+        </ul>
+      </div>
+    </div>
+
+    <div id="loadWrap">
+      <div class="load-track"><div id="loadFill"></div></div>
+      <div id="loadText">Loading 3D models… 0%</div>
+    </div>
+
+    <div class="best-row">
+      <span><b id="bestTierLabel" style="color:var(--gold)">VETERAN</b> Best —</span>
+      <span>Score: <b id="bestScore">0</b></span>
+      <span>Stage: <b id="bestStage">1</b></span>
+      <span>Peak Squad: <b id="bestSquad">5</b></span>
+    </div>
+    <button class="primary-btn" id="btnStart" disabled>LOADING 3D PACK…</button>
+    <div><a class="mode-link" href="./mobile.html?mobile=1">Switch to Mobile Portrait Edition</a></div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="pauseOverlay">
+  <div class="modal" style="max-width:540px;">
+    <div class="badge-tag">Tactical Pause</div>
+    <h1 style="font-size:38px;">PAUSED</h1>
+    <p class="subtitle">Your squad is holding the bridge.</p>
+    <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
+      <button class="primary-btn" id="btnResume">RESUME</button>
+      <button class="icon-btn" id="btnRestartPause" style="padding:14px 22px; font-size:15px;">RESTART</button>
+      <button class="icon-btn" id="btnMainMenuPause" style="padding:14px 22px; font-size:15px;">MAIN MENU</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="perkOverlay">
+  <div class="modal">
+    <div class="badge-tag" id="perkBadge">STAGE 1 CLEARED</div>
+    <h1 style="font-size:36px;">FIELD UPGRADE</h1>
+    <p class="subtitle" style="margin-bottom:8px;">Pick a permanent buff before advancing to the next bridge.</p>
+    <div class="perk-grid" id="perkGrid"></div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="gameOverOverlay">
+  <div class="modal" style="max-width:540px;">
+    <div class="badge-tag" style="color:#ff7b8e; border-color:rgba(255,59,92,0.5); background:rgba(255,59,92,0.14);">SQUAD WIPED</div>
+    <h1 style="font-size:40px;">LINE BREACHED</h1>
+    <div class="summary-grid">
+      <div class="summary-item"><div class="pill-label">Score</div><div class="pill-value gold" id="goScore">0</div></div>
+      <div class="summary-item"><div class="pill-label">Stage</div><div class="pill-value cyan" id="goStage">1</div></div>
+      <div class="summary-item"><div class="pill-label">Kills</div><div class="pill-value green" id="goKills">0</div></div>
+      <div class="summary-item"><div class="pill-label">Peak Squad</div><div class="pill-value" id="goPeakSquad">5</div></div>
+    </div>
+    <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
+      <button class="primary-btn" id="btnRetry">RUN IT BACK</button>
+      <button class="icon-btn" id="btnChangeDiff" style="padding:14px 22px; font-size:15px;">CHANGE DIFFICULTY</button>
+    </div>
+  </div>
+</div>
+
+<script src="./game.bundle.js"></script>
+</body>
+</html>
