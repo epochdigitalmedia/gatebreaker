@@ -596,3 +596,38 @@ export function createBossLaserMesh() {
   g.visible = false;
   return g;
 }
+
+// =========================================================================
+// 11. BOSS CLOSE-RANGE TELEGRAPHED MELEE CLEAVE ZONE
+// =========================================================================
+export function createBossCleaveZoneMesh(width = 7.2, depth = 7.4) {
+  const g = new THREE.Group();
+
+  // Outer glowing crimson warning border plane
+  const border = new THREE.Mesh(
+    new THREE.PlaneGeometry(width, depth),
+    new THREE.MeshBasicMaterial({ color: 0xff2244, transparent: true, opacity: 0.28, side: THREE.DoubleSide })
+  );
+  border.rotation.x = -Math.PI / 2;
+  border.position.y = 0.07;
+
+  // Expanding inner slam fill showing exact moment of impact!
+  const fill = new THREE.Mesh(
+    new THREE.PlaneGeometry(width * 0.96, depth * 0.96),
+    new THREE.MeshBasicMaterial({ color: 0xff3b5c, transparent: true, opacity: 0.52, side: THREE.DoubleSide })
+  );
+  fill.rotation.x = -Math.PI / 2;
+  fill.position.y = 0.08;
+  fill.scale.set(1, 0.05, 1);
+
+  // Crisp bright red outline frame
+  const edges = new THREE.EdgesGeometry(new THREE.PlaneGeometry(width, depth));
+  const frame = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0xff94a8 }));
+  frame.rotation.x = -Math.PI / 2;
+  frame.position.y = 0.09;
+
+  g.add(border, fill, frame);
+  g.visible = false;
+  g.userData = { fill, width, depth };
+  return g;
+}

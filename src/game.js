@@ -22,17 +22,19 @@ import {
   createCanyonRockMesh,
   createDangerZoneMesh,
   createSawbladeMesh,
-  createBossLaserMesh
+  createBossLaserMesh,
+  createBossCleaveZoneMesh
 } from './models.js';
 
 // =========================================================================
 // PLATFORM PROFILE & CONSTANTS
 // =========================================================================
 const IS_MOBILE = document.documentElement.dataset.platform === 'mobile';
-const ROAD_W = 10.6;
+const ROAD_W = 12.2;
 const HALF_ROAD = ROAD_W * 0.5;
 const Z_PLAYER = 6.2;
 const Z_SPAWN = -88;
+const MAX_STRAFE_SPEED = IS_MOBILE ? 13.5 : 12.2;
 const MAX_VISIBLE_SOLDIERS = IS_MOBILE ? 26 : 42;
 const MAX_RAIDERS = IS_MOBILE ? 180 : 240;
 const MAX_KNIGHTS = IS_MOBILE ? 120 : 160;
@@ -104,12 +106,12 @@ const DIFFICULTIES = {
 };
 
 const WEAPONS = {
-  rifle:   { id: 'rifle',   name: 'PULSE RIFLE',    color: 0xd8f8ff, dmg: 11, cooldown: 0.19, pellets: 1, spread: 0.04, speed: 78, pierce: 0, splash: 0,   len: 2.3, rad: 0.10 },
-  shotgun: { id: 'shotgun', name: 'RIOT SHOTGUN',   color: 0xffd180, dmg: 9,  cooldown: 0.38, pellets: 5, spread: 0.24, speed: 72, pierce: 0, splash: 0,   len: 1.7, rad: 0.11 },
-  minigun: { id: 'minigun', name: 'VULCAN MINIGUN', color: 0xfff3a8, dmg: 8,  cooldown: 0.085,pellets: 1, spread: 0.08, speed: 88, pierce: 0, splash: 0,   len: 2.4, rad: 0.09 },
-  plasma:  { id: 'plasma',  name: 'TWIN PLASMA',    color: 0xc2f5ff, dmg: 17, cooldown: 0.21, pellets: 2, spread: 0.10, speed: 84, pierce: 1, splash: 1.2, len: 2.6, rad: 0.12 },
-  laser:   { id: 'laser',   name: 'RAIL LANCE',     color: 0xfbcfe8, dmg: 26, cooldown: 0.30, pellets: 1, spread: 0.01, speed: 120,pierce: 5, splash: 0,   len: 3.8, rad: 0.13 },
-  rocket:  { id: 'rocket',  name: 'HYDRA ROCKETS',  color: 0xff8a65, dmg: 36, cooldown: 0.50, pellets: 1, spread: 0.05, speed: 62, pierce: 0, splash: 2.9, len: 2.0, rad: 0.20 }
+  rifle:   { id: 'rifle',   name: 'PULSE RIFLE',    color: 0xd8f8ff, dmg: 11, cooldown: 0.19, pellets: 1, spread: 0.04, speed: 78, range: 35, pierce: 0, splash: 0,   len: 2.3, rad: 0.10 },
+  shotgun: { id: 'shotgun', name: 'RIOT SHOTGUN',   color: 0xffd180, dmg: 9,  cooldown: 0.38, pellets: 5, spread: 0.24, speed: 72, range: 26, pierce: 0, splash: 0,   len: 1.7, rad: 0.11 },
+  minigun: { id: 'minigun', name: 'VULCAN MINIGUN', color: 0xfff3a8, dmg: 8,  cooldown: 0.085,pellets: 1, spread: 0.08, speed: 88, range: 34, pierce: 0, splash: 0,   len: 2.4, rad: 0.09 },
+  plasma:  { id: 'plasma',  name: 'TWIN PLASMA',    color: 0xc2f5ff, dmg: 17, cooldown: 0.21, pellets: 2, spread: 0.10, speed: 84, range: 39, pierce: 1, splash: 1.2, len: 2.6, rad: 0.12 },
+  laser:   { id: 'laser',   name: 'RAIL LANCE',     color: 0xfbcfe8, dmg: 26, cooldown: 0.30, pellets: 1, spread: 0.01, speed: 120,range: 49, pierce: 5, splash: 0,   len: 3.8, rad: 0.13 },
+  rocket:  { id: 'rocket',  name: 'HYDRA ROCKETS',  color: 0xff8a65, dmg: 36, cooldown: 0.50, pellets: 1, spread: 0.05, speed: 62, range: 44, pierce: 0, splash: 2.9, len: 2.0, rad: 0.20 }
 };
 
 const WEAPON_KEYS = ['shotgun', 'minigun', 'plasma', 'laser', 'rocket'];
@@ -288,12 +290,12 @@ class Gatebreaker3D {
     this.scene.fog = new THREE.Fog(0xd9be9b, 62, 118);
 
     // Responsive Desktop (16:9) vs Mobile Portrait (9:19) 3/4 overhead camera!
-    this.camera = new THREE.PerspectiveCamera(IS_MOBILE ? 54 : 45, window.innerWidth / window.innerHeight, 0.5, 160);
+    this.camera = new THREE.PerspectiveCamera(IS_MOBILE ? 55 : 46, window.innerWidth / window.innerHeight, 0.5, 160);
     if (IS_MOBILE) {
-      this.camera.position.set(0, 20.5, 27.2);
+      this.camera.position.set(0, 21.8, 28.6);
       this.camera.lookAt(0, 0.2, -9.0);
     } else {
-      this.camera.position.set(0, 16.4, 22.8);
+      this.camera.position.set(0, 17.4, 24.2);
       this.camera.lookAt(0, 0.4, -7.5);
     }
 
@@ -479,9 +481,12 @@ class Gatebreaker3D {
     this.chargerInst.frustumCulled = false;
     this.scene.add(this.chargerInst);
 
-    // Boss Phase 2 Sweeping Laser
+    // Boss Phase 2 Sweeping Laser + Close-Range Telegraphed Melee Cleave Zone
     this.bossLaser = createBossLaserMesh();
     this.scene.add(this.bossLaser);
+
+    this.bossCleaveZone = createBossCleaveZoneMesh(ROAD_W * 0.56, 7.6);
+    this.scene.add(this.bossCleaveZone);
 
     // 3. GPU-Instanced Glowing Bolts (Image #1 & #2 crisp plasma/tracer bolts!)
     const boltGeo = new THREE.CylinderGeometry(0.11, 0.03, 1.85, 6);
@@ -553,6 +558,8 @@ class Gatebreaker3D {
     this.enemies = [];
     this.boss = null;
     if (this.bossLaser) this.bossLaser.visible = false;
+    if (this.bossCleaveZone) this.bossCleaveZone.visible = false;
+    if (this.bossCleaveZone) this.bossCleaveZone.visible = false;
     this.bullets = [];
     this.enemyShots = [];
     this.particles = [];
@@ -585,7 +592,7 @@ class Gatebreaker3D {
     this.gatePowerMult = 1.0;
     this.odGainMult = 1.0;
 
-    this.overdrive = 30;
+    this.overdrive = 0; // Starts at 0% — earn slowly or prioritize Overdrive gates!
     this.overdriveActive = 0;
     this.score = 0;
     this.kills = 0;
@@ -970,15 +977,22 @@ class Gatebreaker3D {
     this.boss = {
       name: theme.bossName,
       x: 0,
-      z: -70,
-      targetZ: -20,
-      vx: 3.1 + this.stage * 0.4,
+      z: -58,
+      vx: 2.6 + this.stage * 0.35,
+      marchSpeed: 2.8 + this.stage * 0.32,
+      fireSuppress: 0,      // Sustained gunfire slows the boss's march!
+      stunTimer: 0,         // TNT / Overdrive stuns & knocks the boss back!
+      vulnerableTimer: 0,   // Dodging melee cleave exposes boss for 1.5x damage!
+      cleaveState: 'march', // march | windup | recover
+      cleaveTimer: 0,
+      cleaveX: 0,
+      tntTimer: 4.5,
       hp: bossHp,
       maxHp: bossHp,
-      radius: 2.1,
-      attackTimer: 2.0,
+      radius: 2.2,
+      attackTimer: 2.4,
       phase2: false,
-      laserState: 'idle', // idle | charge | fire
+      laserState: 'idle',
       laserTimer: 3.5,
       laserX: 0,
       laserDir: 1,
@@ -1068,8 +1082,9 @@ class Gatebreaker3D {
         this.damageEnemy(e, 180 * this.damageMult * this.stage);
       }
     }
-    if (this.boss && this.boss.z > -50) {
+    if (this.boss && this.boss.z > -55) {
       this.damageBoss(220 * this.damageMult * this.stage);
+      this.staggerBoss(7.0, 1.1, 'OVERDRIVE KNOCKBACK!');
     }
   }
 
@@ -1145,16 +1160,34 @@ class Gatebreaker3D {
       this.kills++;
       const basePts = e.kind === 'knight' ? 45 : e.kind === 'charger' ? 60 : 25;
       this.score += basePts * this.diff.scoreMult;
-      this.overdrive = Math.min(100, this.overdrive + (e.kind === 'knight' ? 1.8 : e.kind === 'charger' ? 2.4 : 1.0) * this.odGainMult);
+      // Slow intentional Overdrive drip (~40-50% over a full stage without Overdrive gates)
+      const odDrip = e.kind === 'knight' ? 0.42 : e.kind === 'charger' ? 0.6 : 0.22;
+      this.overdrive = Math.min(100, this.overdrive + odDrip * this.odGainMult);
       // Golden coin/fire pop burst (Image #2!)
       this.spawnParticles(e.x, 0.85, e.z, Math.random() < 0.55 ? 0xfacc15 : 0xff7b2e, 5, 0.95);
     }
   }
 
+  staggerBoss(knockback = 7.5, stunSecs = 1.2, label = 'BOSS STAGGERED!') {
+    if (!this.boss) return;
+    this.boss.z = Math.max(-52, this.boss.z - knockback);
+    this.boss.stunTimer = Math.max(this.boss.stunTimer, stunSecs);
+    // Cancel active melee windup on stagger!
+    if (this.boss.cleaveState === 'windup') {
+      this.boss.cleaveState = 'march';
+      this.bossCleaveZone.visible = false;
+    }
+    this.spawnImpactRing(this.boss.x, 1.8, this.boss.z, 0xfde047, 4.8);
+    this.addFloater(this.boss.x, 3.8, this.boss.z, label, '#fde047');
+  }
+
   damageBoss(dmg) {
     if (!this.boss) return;
-    this.boss.hp -= dmg;
+    const vulnMult = this.boss.vulnerableTimer > 0 ? 1.5 : 1.0;
+    this.boss.hp -= dmg * vulnMult;
     this.boss.hitFlash = 0.07;
+    // Sustained gunfire suppresses the Boss's forward march!
+    this.boss.fireSuppress = Math.min(0.65, this.boss.fireSuppress + 0.14);
     this.sfx.playHit();
 
     // Boss Phase 2 Enrage at 50% HP (Veteran & Nightmare)
@@ -1174,9 +1207,12 @@ class Gatebreaker3D {
       this.boss = null;
       this.bossActive = false;
       this.bossLaser.visible = false;
+      this.bossCleaveZone.visible = false;
       this.kills++;
       const pts = Math.round(3000 * this.stage * this.diff.scoreMult);
       this.score += pts;
+      // Modest +12% Overdrive reward on boss defeat (no free auto-100%!)
+      this.overdrive = Math.min(100, this.overdrive + 12 * this.odGainMult);
       this.shake = 1.2;
       this.sfx.playExplosion(true);
       this.spawnParticles(b.x, 2.0, b.z, 0xfacc15, 55, 2.3);
@@ -1184,7 +1220,6 @@ class Gatebreaker3D {
       this.spawnImpactRing(b.x, 2.0, b.z, 0xfde047, 9.0);
       this.addFloater(b.x, 3.8, b.z, `BOSS CRUSHED! +${pts}`, '#fde047');
       this.worldGroup.remove(b.mesh);
-      // Clear boss projectiles, danger zones & leftover escort minions on boss defeat
       for (const s of this.enemyShots) this.worldGroup.remove(s.mesh);
       this.enemyShots = [];
       for (const dz of this.dangerZones) this.worldGroup.remove(dz.mesh);
@@ -1201,7 +1236,7 @@ class Gatebreaker3D {
     }
   }
 
-  detonateArea(x, z, radius, dmg, colorHex = 0xff5a36) {
+  detonateArea(x, z, radius, dmg, colorHex = 0xff5a36, staggerOnBoss = false) {
     this.sfx.playExplosion(radius > 2.4);
     this.shake = Math.max(this.shake, radius > 2.4 ? 0.75 : 0.35);
     this.spawnImpactRing(x, 0.9, z, colorHex, radius * 2.1);
@@ -1214,19 +1249,20 @@ class Gatebreaker3D {
         this.damageEnemy(e, dmg, true);
       }
     }
-    if (this.boss && Math.hypot(this.boss.x - x, this.boss.z - z) <= radius + this.boss.radius) {
-      this.damageBoss(dmg);
+    if (this.boss && Math.hypot(this.boss.x - x, this.boss.z - z) <= radius + this.boss.radius + 1.2) {
+      this.damageBoss(staggerOnBoss ? Math.max(dmg, this.boss.maxHp * 0.10) : dmg);
+      if (staggerOnBoss) this.staggerBoss(8.0, 1.35, 'TNT STAGGER! -10% HP');
     }
   }
 
   crackBarrel(br) {
     br.dead = true;
     this.worldGroup.remove(br.mesh);
-    this.score += 180;
-    this.overdrive = Math.min(100, this.overdrive + 9 * this.odGainMult);
+    this.score += 180 * this.diff.scoreMult;
+    this.overdrive = Math.min(100, this.overdrive + 2.2 * this.odGainMult);
 
     if (br.rewardType === 'nuke') {
-      this.detonateArea(br.x, br.z, 5.2, (160 + this.stage * 90) * this.damageMult, 0xff4d3b);
+      this.detonateArea(br.x, br.z, 5.6, (160 + this.stage * 90) * this.damageMult, 0xff4d3b, true);
       this.addFloater(br.x, 2.2, br.z, 'KABOOM!', '#fde047');
     } else {
       // Wood plank explosion!
@@ -1302,6 +1338,7 @@ class Gatebreaker3D {
         const fan = w.pellets > 1 ? ((p / (w.pellets - 1)) - 0.5) * w.spread : (Math.random() - 0.5) * w.spread;
         this.bullets.push({
           x: sx, y: 0.92, z: sz,
+          minZ: sz - (w.range || 35),
           vx: fan * w.speed,
           vz: -w.speed,
           dmg: dmgPerBullet,
@@ -1357,20 +1394,22 @@ class Gatebreaker3D {
       }
     }
 
-    // Player lateral strafing (Mouse OR A/D / Arrows)
+    // Player lateral strafing with realistic max strafe speed cap (no instant cross-bridge mouse teleports!)
     const moveDir = (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0);
     if (moveDir !== 0) {
       this.usingKeyboard = true;
-      this.playerVx = moveDir * 11.2;
+      this.playerVx = moveDir * MAX_STRAFE_SPEED;
       this.playerX += this.playerVx * dt;
     } else if (!this.usingKeyboard && (this.inputMode === 'follow' || this.pointerDown)) {
       const diff = this.pointerWorldX - this.playerX;
-      this.playerVx = diff * 13;
-      this.playerX += diff * Math.min(1, dt * 15);
+      const desiredV = diff * 13;
+      this.playerVx = Math.max(-MAX_STRAFE_SPEED, Math.min(MAX_STRAFE_SPEED, desiredV));
+      const step = this.playerVx * dt;
+      this.playerX += Math.abs(step) > Math.abs(diff) ? diff : step;
     } else {
       this.playerVx *= Math.max(0, 1 - dt * 14);
     }
-    const maxOffset = Math.max(3.2, HALF_ROAD - 0.9 - Math.min(1.1, Math.sqrt(this.squad) * 0.14));
+    const maxOffset = Math.max(3.8, HALF_ROAD - 0.95 - Math.min(1.15, Math.sqrt(this.squad) * 0.14));
     this.playerX = Math.max(-maxOffset, Math.min(maxOffset, this.playerX));
 
     // Squad Auto-Fire
@@ -1407,6 +1446,7 @@ class Gatebreaker3D {
         if (this.bullets.length < MAX_BULLETS) {
           this.bullets.push({
             x: targetX, y: 1.05, z: targetZ - 0.9,
+            minZ: (targetZ - 0.9) - (isCannon ? 42 : 38),
             vx: 0, vz: isCannon ? -70 : -92,
             dmg: (isCannon ? 55 : 22) * this.damageMult * (1 + this.stage * 0.35),
             pierce: isCannon ? 0 : 1,
@@ -1453,19 +1493,20 @@ class Gatebreaker3D {
       }
     }
 
-    // Update Bullets & Collisions
+    // Update Bullets & Collisions (respects per-weapon bullet range so gates stay readable!)
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
       b.x += b.vx * dt;
       b.z += b.vz * dt;
-      if (b.z < -98 || Math.abs(b.x) > HALF_ROAD + 2) {
+      const limitZ = b.minZ !== undefined ? b.minZ : -38;
+      if (b.z < limitZ || b.z < -98 || Math.abs(b.x) > HALF_ROAD + 2) {
         this.bullets.splice(i, 1);
         continue;
       }
 
       let consumed = false;
 
-      // 1. Gates (active charge window z >= -52 + One-Side Commitment Lock so you can't max both!)
+      // 1. Gates (only charge once clearly visible at z >= -34 + One-Side Commitment Lock!)
       for (const pair of this.gatePairs) {
         if (pair.resolved) continue;
         if (Math.abs(b.z - pair.z) < 1.35) {
@@ -1474,8 +1515,7 @@ class Gatebreaker3D {
           else if (Math.abs(b.x - pair.right.x) <= pair.right.width * 0.52) g = pair.right;
           if (!g) continue;
 
-          // Ignore off-screen fog shots before player can read both gates
-          if (pair.z < -52) {
+          if (pair.z < -34) {
             if (b.pierce > 0) b.pierce--;
             else consumed = true;
             break;
@@ -1752,62 +1792,132 @@ class Gatebreaker3D {
       if (e.z > 18) this.enemies.splice(i, 1);
     }
 
-    // Update Boss (including Veteran & Nightmare Phase 2 Laser + Mortar + TNT Drums!)
+    // Update Boss — Relentlessly Advances Down Bridge + Firepower Slowdown + TNT Stagger + Telegraphed Melee Cleave!
     if (this.boss) {
       const b = this.boss;
       b.hitFlash = Math.max(0, b.hitFlash - dt);
       b.laserHitCd = Math.max(0, b.laserHitCd - dt);
-      if (b.z < b.targetZ) {
-        b.z += 12 * dt;
-      } else {
-        b.x += b.vx * dt;
-        if (b.x > 3.1 || b.x < -3.1) b.vx *= -1;
-        b.attackTimer -= dt;
-        if (b.attackTimer <= 0) {
-          b.attackTimer = b.phase2 ? Math.max(1.0, 1.65 - this.stage * 0.1) : Math.max(1.2, 2.2 - this.stage * 0.12);
-          const lanes = [-3.0, 0, 3.0];
-          const safe = Math.floor(Math.random() * 3);
-          lanes.forEach((lx, idx) => {
-            if (idx === safe) return;
-            const orb = new THREE.Mesh(
-              new THREE.SphereGeometry(0.65, 12, 10),
-              new THREE.MeshBasicMaterial({ color: 0xff3b5c })
-            );
-            orb.position.set(lx, 1.0, b.z + 2.0);
-            this.worldGroup.add(orb);
-            this.enemyShots.push({ x: lx, z: b.z + 2.0, vz: 20 + this.stage * 2 + (b.phase2 ? 5 : 0), radius: 0.7, mesh: orb });
-          });
-          this.spawnEnemyFormation(b.z - 2, 'raider', 6 + this.stage * 2);
-          if (b.mesh.userData.atkAction) {
-            b.mesh.userData.atkAction.reset().play();
-          }
+      b.fireSuppress = Math.max(0, b.fireSuppress - dt * 0.85);
+      b.stunTimer = Math.max(0, b.stunTimer - dt);
+      b.vulnerableTimer = Math.max(0, b.vulnerableTimer - dt);
 
-          // Boss Phase 2: Mortar Strikes + Counterplay TNT Drums!
-          if (b.phase2) {
-            this.spawnDangerZone(this.playerX, Z_PLAYER, 1.15, 2.0);
-            if (this.diff.id === 'nightmare') {
-              this.spawnDangerZone(-this.playerX * 0.6, Z_PLAYER, 1.25, 1.9);
-            }
-            if (Math.random() < 0.55) {
-              const tx = (Math.random() - 0.5) * 5.0;
-              const tz = b.z + 3.2;
-              const hp = Math.round(36 * (1 + (this.stage - 1) * 0.5));
-              const m = createHorizontalBarrelMesh(hp, 'nuke', null, 'BOOM!');
-              m.position.set(tx, 0, tz);
-              this.worldGroup.add(m);
-              this.barrels.push({ x: tx, z: tz, hp, maxHp: hp, radius: 1.0, rewardType: 'nuke', weaponId: null, label: 'BOOM!', mesh: m, bounce: 0, dead: false });
+      if (b.cleaveState === 'windup') {
+        // Telegraphed close-range Melee Cleave!
+        b.cleaveTimer -= dt;
+        const pct = Math.min(1, Math.max(0.05, 1 - b.cleaveTimer / 0.92));
+        this.bossCleaveZone.visible = true;
+        this.bossCleaveZone.position.set(b.cleaveX, 0, Z_PLAYER - 0.6);
+        this.bossCleaveZone.userData.fill.scale.set(1, pct, 1);
+
+        if (b.cleaveTimer <= 0) {
+          this.bossCleaveZone.visible = false;
+          this.sfx.playExplosion(true);
+          this.shake = 1.05;
+          this.spawnImpactRing(b.cleaveX, 1.0, Z_PLAYER, 0xff2b4a, 6.2);
+          this.spawnParticles(b.cleaveX, 1.2, Z_PLAYER, 0xff453a, 34, 1.8);
+          if (b.mesh.userData.atkAction) b.mesh.userData.atkAction.reset().play();
+
+          const halfW = this.bossCleaveZone.userData.width * 0.5;
+          if (Math.abs(this.playerX - b.cleaveX) < halfW + squadRad * 0.35) {
+            // Brutal melee hit!
+            const cleaveLoss = Math.max(4, Math.ceil(this.squad * Math.max(0.28, colLossPct * 1.35)));
+            this.hurtSquad(cleaveLoss, b.cleaveX);
+            this.addFloater(this.playerX, 2.9, Z_PLAYER, 'CRUSHED BY CLEAVE!', '#ff3b5c');
+            b.z = Math.max(-24, b.z - 12);
+            b.cleaveState = 'march';
+          } else {
+            // Clean dodge -> Boss is winded & exposed for 1.5x damage!
+            b.vulnerableTimer = 2.2;
+            b.cleaveState = 'recover';
+            b.cleaveTimer = 2.2;
+            this.addFloater(b.x, 4.0, b.z, 'DODGED! EXPOSED 1.5× DMG!', '#fde047');
+          }
+        }
+      } else if (b.cleaveState === 'recover') {
+        b.cleaveTimer -= dt;
+        if (b.cleaveTimer <= 0) {
+          // Leap back to resume march
+          b.z = Math.max(-28, b.z - 14);
+          b.cleaveState = 'march';
+          this.spawnImpactRing(b.x, 1.0, b.z, 0xff5a36, 3.8);
+        }
+      } else if (b.stunTimer <= 0) {
+        // Active forward march — slowed by sustained gunfire (fireSuppress) and accelerated in Phase 2!
+        const speedMult = (b.phase2 ? 1.32 : 1.0) * (1 - b.fireSuppress * 0.58);
+        const fastEntry = b.z < -28 ? 9.5 : b.marchSpeed * speedMult;
+        b.z += fastEntry * dt;
+
+        // Lateral strafe toward/around player while marching
+        b.x += b.vx * dt;
+        const maxBossX = HALF_ROAD - 2.3;
+        if (b.x > maxBossX || b.x < -maxBossX) {
+          b.vx *= -1;
+          b.x = Math.max(-maxBossX, Math.min(maxBossX, b.x));
+        }
+
+        // Trigger telegraphed Melee Cleave once Boss reaches player's front line!
+        if (b.z >= Z_PLAYER - 4.2) {
+          b.z = Z_PLAYER - 4.2;
+          b.cleaveState = 'windup';
+          b.cleaveTimer = 0.92;
+          // Aim cleave on the half of the bridge where the player currently stands
+          b.cleaveX = this.playerX >= 0 ? HALF_ROAD * 0.42 : -HALF_ROAD * 0.42;
+          this.bossLaser.visible = false;
+          b.laserState = 'idle';
+          this.sfx.playWarning();
+          this.addFloater(b.cleaveX, 3.2, Z_PLAYER - 2, 'CLEAVE! DODGE SIDE!', '#ff3b5c');
+        }
+
+        // Periodic Counterplay Explosive TNT Barrels right in Boss's path!
+        b.tntTimer -= dt;
+        if (b.tntTimer <= 0 && b.z < -4) {
+          b.tntTimer = b.phase2 ? 4.2 : 5.6;
+          const tx = Math.max(-HALF_ROAD + 1.8, Math.min(HALF_ROAD - 1.8, b.x + (Math.random() - 0.5) * 3.0));
+          const tz = b.z + 3.2;
+          const hp = Math.round(34 * (1 + (this.stage - 1) * 0.45));
+          const m = createHorizontalBarrelMesh(hp, 'nuke', null, 'STUN TNT');
+          m.position.set(tx, 0, tz);
+          this.worldGroup.add(m);
+          this.barrels.push({ x: tx, z: tz, hp, maxHp: hp, radius: 1.05, rewardType: 'nuke', weaponId: null, label: 'STUN TNT', mesh: m, bounce: 0, dead: false });
+        }
+
+        // Ranged salvos + minions while approaching
+        if (b.z > -36 && b.z < -4) {
+          b.attackTimer -= dt;
+          if (b.attackTimer <= 0) {
+            b.attackTimer = b.phase2 ? Math.max(1.2, 1.9 - this.stage * 0.1) : Math.max(1.6, 2.5 - this.stage * 0.12);
+            const lanes = [-3.4, 0, 3.4];
+            const safe = Math.floor(Math.random() * 3);
+            lanes.forEach((lx, idx) => {
+              if (idx === safe) return;
+              const orb = new THREE.Mesh(
+                new THREE.SphereGeometry(0.65, 12, 10),
+                new THREE.MeshBasicMaterial({ color: 0xff3b5c })
+              );
+              orb.position.set(lx, 1.0, b.z + 2.0);
+              this.worldGroup.add(orb);
+              this.enemyShots.push({ x: lx, z: b.z + 2.0, vz: 20 + this.stage * 2 + (b.phase2 ? 5 : 0), radius: 0.7, mesh: orb });
+            });
+            this.spawnEnemyFormation(b.z - 3, 'raider', 5 + this.stage * 2);
+            if (b.mesh.userData.atkAction) b.mesh.userData.atkAction.reset().play();
+
+            if (b.phase2) {
+              this.spawnDangerZone(this.playerX, Z_PLAYER, 1.15, 2.0);
+              if (this.diff.id === 'nightmare') {
+                this.spawnDangerZone(-this.playerX * 0.6, Z_PLAYER, 1.25, 1.9);
+              }
             }
           }
         }
 
-        // Boss Phase 2 Sweeping Bridge Laser!
-        if (b.phase2) {
+        // Boss Phase 2 Sweeping Bridge Laser (only while mid-bridge so it never overlaps cleave!)
+        if (b.phase2 && b.z < -5) {
           b.laserTimer -= dt;
           if (b.laserState === 'idle' && b.laserTimer <= 0) {
             b.laserState = 'charge';
             b.laserTimer = 0.85;
             b.laserDir = this.playerX >= 0 ? -1 : 1;
-            b.laserX = -b.laserDir * 3.8;
+            b.laserX = -b.laserDir * 4.2;
             this.sfx.playWarning();
             this.addFloater(b.x, 3.6, b.z, 'LASER SWEEP!', '#ff3b5c');
           } else if (b.laserState === 'charge') {
@@ -1820,7 +1930,7 @@ class Gatebreaker3D {
               this.sfx.playExplosion(false);
             }
           } else if (b.laserState === 'fire') {
-            b.laserX += b.laserDir * 3.9 * dt;
+            b.laserX += b.laserDir * 4.2 * dt;
             this.bossLaser.visible = true;
             this.bossLaser.position.set(b.laserX, 0, b.z + 1.5);
             this.bossLaser.scale.set(1.1, 1.1, 1);
@@ -1836,15 +1946,18 @@ class Gatebreaker3D {
           }
         }
       }
+
       b.mesh.position.set(b.x, 0, b.z);
-      if (b.mesh.userData.mixer) {
-        b.mesh.userData.mixer.update(dt * (b.phase2 ? 1.45 : 1.0));
+      if (b.mesh.userData.mixer && b.stunTimer <= 0) {
+        const animRate = b.cleaveState === 'recover' ? 0.35 : (b.phase2 ? 1.45 : 1.0);
+        b.mesh.userData.mixer.update(dt * animRate);
       }
       b.mesh.scale.setScalar(1 + (b.hitFlash > 0 ? 0.04 : 0));
 
       const pct = Math.max(0, (b.hp / b.maxHp) * 100);
       document.getElementById('bossHpFill').style.width = `${pct}%`;
-      document.getElementById('bossHpText').textContent = `${Math.ceil(Math.max(0, b.hp)).toLocaleString()} / ${b.maxHp.toLocaleString()}`;
+      const statusSuffix = b.vulnerableTimer > 0 ? ' · EXPOSED 1.5×!' : b.stunTimer > 0 ? ' · STUNNED!' : '';
+      document.getElementById('bossHpText').textContent = `${Math.ceil(Math.max(0, b.hp)).toLocaleString()} / ${b.maxHp.toLocaleString()}${statusSuffix}`;
     }
 
     // Update Boss Projectiles
@@ -1979,8 +2092,8 @@ class Gatebreaker3D {
     // Subtle dynamic camera follow + screen shake (Desktop 16:9 vs Mobile Portrait!)
     const camShakeX = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
     const camShakeY = this.shake > 0 ? (Math.random() - 0.5) * this.shake * 0.6 : 0;
-    const baseY = IS_MOBILE ? 20.5 : 16.4;
-    const baseZ = IS_MOBILE ? 27.2 : 22.8;
+    const baseY = IS_MOBILE ? 21.8 : 17.4;
+    const baseZ = IS_MOBILE ? 28.6 : 24.2;
     const lookZ = IS_MOBILE ? -9.0 : -7.5;
     this.camera.position.x += (this.playerX * (IS_MOBILE ? 0.18 : 0.24) - this.camera.position.x) * Math.min(1, dt * 6) + camShakeX;
     this.camera.position.y = baseY + camShakeY;
@@ -2133,6 +2246,7 @@ class Gatebreaker3D {
     this.enemies = [];
     this.enemyShots = [];
     if (this.bossLaser) this.bossLaser.visible = false;
+    if (this.bossCleaveZone) this.bossCleaveZone.visible = false;
 
     this.applyStageTheme(this.stage);
     this.waveStep = 0;
