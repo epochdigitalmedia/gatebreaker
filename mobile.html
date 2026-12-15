@@ -144,11 +144,11 @@
   @keyframes pulseOd { from { transform: scale(1); } to { transform: scale(1.05); } }
 
   #banner {
-    position: fixed; top: 30%; left: 50%; transform: translate(-50%, -50%) scale(0.92);
-    font-size: 24px; font-weight: 950; letter-spacing: 0.05em; text-transform: uppercase;
-    text-align: center; width: 92vw; pointer-events: none; opacity: 0;
+    position: fixed; top: 19%; left: 50%; transform: translate(-50%, -50%) scale(0.92);
+    font-size: clamp(14px, 4.2vw, 20px); font-weight: 950; letter-spacing: 0.04em; text-transform: uppercase;
+    text-align: center; width: 94vw; pointer-events: none; opacity: 0;
     transition: opacity 0.2s, transform 0.2s;
-    -webkit-text-stroke: 1.5px #0a1020; text-shadow: 0 4px 16px rgba(0, 0, 0, 0.8); z-index: 15;
+    -webkit-text-stroke: 1.2px #0a1020; text-shadow: 0 4px 16px rgba(0, 0, 0, 0.85); z-index: 15;
   }
   #banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 
@@ -281,22 +281,22 @@
 
 <div class="overlay" id="titleOverlay">
   <div class="modal">
-    <div class="badge-tag">Mobile 3D Edition · Zero Ads</div>
+    <div class="badge-tag">3-Lane Siege · Mobile 3D · Zero Ads</div>
     <h1>GATEBREAKER 3D</h1>
-    <p class="subtitle">Slide your thumb anywhere to strafe. Squad auto-fires. Tap <b>⚡ Overdrive</b> when charged.</p>
+    <p class="subtitle">Balance <b>+1 Dominoes</b>, <b>Gunship Containers</b> &amp; the <b>Enemy River</b>. Slide anywhere to strafe. Tap <b>⚡ Overdrive</b>.</p>
 
     <div class="diff-grid">
       <div class="diff-card" data-diff="arcade">
         <div class="diff-head"><span class="diff-title">ARCADE</span><span class="diff-pill">1× SCORE</span></div>
-        <div class="diff-desc">Classic gates, permanent vehicles, 1-phase bosses.</div>
+        <div class="diff-desc">Mild red drain stretches, permanent Gunships &amp; vehicles, 1-phase bosses.</div>
       </div>
       <div class="diff-card selected" data-diff="veteran">
         <div class="diff-head"><span class="diff-title">VETERAN</span><span class="diff-pill">1.5× · REC</span></div>
-        <div class="diff-desc">Mortar zones, double-red panic gates, armored knights, 25s fuel &amp; 2-phase laser bosses.</div>
+        <div class="diff-desc">Mortar zones, red drain dominoes, armored knights, 25s fuel &amp; 2-phase melee/laser bosses.</div>
       </div>
       <div class="diff-card" data-diff="nightmare">
         <div class="diff-head"><span class="diff-title">NIGHTMARE</span><span class="diff-pill">2× SCORE</span></div>
-        <div class="diff-desc">Sliding &amp; trade-off gates, sawblades, fast chargers, greed barrels &amp; 18s fuel.</div>
+        <div class="diff-desc">Long red drains, sawblades, skeleton chargers, guarded containers &amp; 18s fuel.</div>
       </div>
     </div>
 

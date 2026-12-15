@@ -32,50 +32,56 @@ export function createRoadTexture(variant = 'asphalt') {
       ctx.fillStyle = `rgba(${v},${v},${v},0.05)`;
       ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
     }
-    // Faint stone border trim
-    ctx.fillStyle = 'rgba(255,255,255,0.35)';
-    ctx.fillRect(18, 0, 10, 512);
-    ctx.fillRect(484, 0, 10, 512);
+    // Subtle 3-lane stone border & dividers
+    ctx.fillStyle = 'rgba(255,255,255,0.42)';
+    ctx.fillRect(14, 0, 8, 512);
+    ctx.fillRect(490, 0, 8, 512);
+    ctx.fillStyle = 'rgba(255,255,255,0.34)';
+    for (let y = 16; y < 512; y += 96) {
+      ctx.fillRect(168, y, 8, 52);
+      ctx.fillRect(336, y, 8, 52);
+    }
   } else if (variant === 'sandroad') {
-    // Warm sunlit sandy-tan track (Image #3)
+    // Warm sunlit sandy-tan 3-lane track
     ctx.fillStyle = '#dfc396';
     ctx.fillRect(0, 0, 512, 512);
     for (let i = 0; i < 7000; i++) {
       ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,245,220,0.08)' : 'rgba(135,95,55,0.08)';
       ctx.fillRect(Math.random() * 512, Math.random() * 512, 4, 4);
     }
-    // Crisp white outer lane borders + inner lane guide lines
-    ctx.fillStyle = 'rgba(255,255,255,0.72)';
-    ctx.fillRect(22, 0, 8, 512);
-    ctx.fillRect(482, 0, 8, 512);
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.fillRect(14, 0, 8, 512);
+    ctx.fillRect(490, 0, 8, 512);
     ctx.fillStyle = 'rgba(255,255,255,0.52)';
-    ctx.fillRect(252, 0, 8, 512);
+    for (let y = 16; y < 512; y += 96) {
+      ctx.fillRect(168, y, 8, 52);
+      ctx.fillRect(336, y, 8, 52);
+    }
   } else {
-    // Warm sunlit grey asphalt bridge (Image #1)
-    ctx.fillStyle = '#8b8885';
+    // Warm sunlit grey asphalt 3-lane bridge
+    ctx.fillStyle = '#928f8c';
     ctx.fillRect(0, 0, 512, 512);
 
-    // Subtle longitudinal tire wear bands
-    ctx.fillStyle = 'rgba(65, 62, 60, 0.14)';
-    ctx.fillRect(90, 0, 110, 512);
-    ctx.fillRect(312, 0, 110, 512);
+    // Subtle longitudinal wear bands in each of the 3 lanes
+    ctx.fillStyle = 'rgba(65, 62, 60, 0.11)';
+    ctx.fillRect(38, 0, 110, 512);
+    ctx.fillRect(201, 0, 110, 512);
+    ctx.fillRect(364, 0, 110, 512);
 
     // Concrete grain noise
-    for (let i = 0; i < 9000; i++) {
+    for (let i = 0; i < 8500; i++) {
       const a = Math.random() * 0.08;
       ctx.fillStyle = Math.random() > 0.5 ? `rgba(240,238,232,${a})` : `rgba(40,38,36,${a})`;
       ctx.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
     }
 
-    // Crisp white edge lines
-    ctx.fillStyle = 'rgba(244, 245, 248, 0.85)';
-    ctx.fillRect(20, 0, 10, 512);
-    ctx.fillRect(482, 0, 10, 512);
-
-    // Dashed center white highway stripes (Image #1)
-    ctx.fillStyle = 'rgba(246, 247, 250, 0.88)';
-    for (let y = 24; y < 512; y += 128) {
-      ctx.fillRect(247, y, 18, 72);
+    // Crisp white outer edge lines + two dashed 3-lane dividers
+    ctx.fillStyle = 'rgba(246, 247, 250, 0.85)';
+    ctx.fillRect(14, 0, 8, 512);
+    ctx.fillRect(490, 0, 8, 512);
+    for (let y = 18; y < 512; y += 104) {
+      ctx.fillRect(167, y, 10, 56);
+      ctx.fillRect(335, y, 10, 56);
     }
   }
 
@@ -336,6 +342,49 @@ export function createGlowRingTexture() {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 256, 256);
   const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// 7. Corrugated Golden/Ochre Shipping Container Texture (Top War style!)
+export function createContainerTexture(accent = 'gold') {
+  const c = makeCanvas(512, 512);
+  const ctx = c.getContext('2d');
+
+  const palettes = {
+    gold:  { base: '#c48f32', hi: '#e6b756', lo: '#7d5514', frame: '#61410e' },
+    teal:  { base: '#258199', hi: '#45b2cf', lo: '#164f5e', frame: '#0f3842' },
+    red:   { base: '#b82a34', hi: '#e64956', lo: '#6e141b', frame: '#4a0d12' }
+  };
+  const p = palettes[accent] || palettes.gold;
+
+  ctx.fillStyle = p.base;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Corrugated steel vertical ribs
+  const ribW = 24;
+  for (let x = 28; x < 484; x += ribW) {
+    const g = ctx.createLinearGradient(x, 0, x + ribW, 0);
+    g.addColorStop(0, p.lo);
+    g.addColorStop(0.32, p.hi);
+    g.addColorStop(0.68, p.base);
+    g.addColorStop(1, p.lo);
+    ctx.fillStyle = g;
+    ctx.fillRect(x, 28, ribW - 2, 456);
+  }
+
+  // Heavy outer steel container frame + corner castings
+  ctx.strokeStyle = p.frame;
+  ctx.lineWidth = 32;
+  ctx.strokeRect(16, 16, 480, 480);
+
+  // Inner highlight bevel
+  ctx.strokeStyle = 'rgba(255,245,215,0.28)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(34, 34, 444, 444);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.anisotropy = 8;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }

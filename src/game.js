@@ -11,6 +11,9 @@ import {
   createPlayerSoldierMesh,
   createVehicleMesh,
   createHorizontalBarrelMesh,
+  createShippingContainerMesh,
+  createDominoGateMesh,
+  updateDominoVisual,
   updateBarrelLabel,
   createGatePanelMesh,
   updateGateVisual,
@@ -27,20 +30,29 @@ import {
 } from './models.js';
 
 // =========================================================================
-// PLATFORM PROFILE & CONSTANTS
+// PLATFORM PROFILE & 3-LANE BRIDGE CONSTANTS (Top War Siege Layout!)
 // =========================================================================
 const IS_MOBILE = document.documentElement.dataset.platform === 'mobile';
-const ROAD_W = 12.2;
+const ROAD_W = 13.5;
 const HALF_ROAD = ROAD_W * 0.5;
+const LANE_X = [-4.4, 0, 4.4]; // Left, Center, Right dedicated functional lanes
 const Z_PLAYER = 6.2;
 const Z_SPAWN = -88;
-const MAX_STRAFE_SPEED = IS_MOBILE ? 13.5 : 12.2;
+const MAX_STRAFE_SPEED = IS_MOBILE ? 15.0 : 13.8;
 const MAX_VISIBLE_SOLDIERS = IS_MOBILE ? 26 : 42;
-const MAX_RAIDERS = IS_MOBILE ? 180 : 240;
-const MAX_KNIGHTS = IS_MOBILE ? 120 : 160;
+const MAX_RAIDERS = IS_MOBILE ? 200 : 280;
+const MAX_KNIGHTS = IS_MOBILE ? 130 : 180;
 const MAX_CHARGERS = IS_MOBILE ? 60 : 80;
-const MAX_BULLETS = IS_MOBILE ? 220 : 320;
+const MAX_BULLETS = IS_MOBILE ? 240 : 340;
 const MAX_PARTICLES = IS_MOBILE ? 180 : 360;
+
+// Stage-rotating lane assignments so every stage flips the tactical geometry!
+const STAGE_LANE_LAYOUTS = [
+  { loot: 0, horde: 1, domino: 2, hint: 'CRATES  |  HORDE  |  +1 GATES' },
+  { domino: 0, loot: 1, horde: 2, hint: '+1 GATES  |  CRATES  |  HORDE' },
+  { horde: 0, domino: 1, loot: 2, hint: 'HORDE  |  +1 GATES  |  CRATES' },
+  { loot: 0, horde: 1, domino: 2, hint: 'CRATES  |  HORDE  |  +1 GATES' }
+];
 
 const DIFFICULTIES = {
   arcade: {
@@ -164,13 +176,13 @@ const STAGE_THEMES = [
 ];
 
 const PERKS = [
-  { id: 'reinforce', icon: '🪖', title: 'Drop Pod Squad',      desc: '+14 soldiers immediately & +10% weapon damage.',           apply: (g) => { g.addSquad(14); g.damageMult *= 1.1; } },
-  { id: 'overclock', icon: '⚡', title: 'Rapid Fire Receivers', desc: '+24% fire rate across every soldier and vehicle.',          apply: (g) => { g.fireRateMult *= 1.24; } },
-  { id: 'piercing',  icon: '🔥', title: 'Tungsten Penetrators', desc: '+28% bullet damage and +1 pierce on all rounds.',          apply: (g) => { g.damageMult *= 1.28; g.bonusPierce += 1; } },
-  { id: 'dirtbike',  icon: '🏍️', title: 'Armored Dirtbike Wing',desc: 'Deploy a permanent Blue Dirtbike scout firing plasma.',     apply: (g) => { g.addVehicle('dirtbike'); } },
-  { id: 'cannon',    icon: '💥', title: 'Twin Siege Cannon',    desc: 'Deploy a wheeled twin-barrel cannon with splash shells.',   apply: (g) => { g.addVehicle('cannon'); } },
-  { id: 'aegis',     icon: '🛡️', title: 'Aegis Shield Matrix',  desc: '+6 squad shields (block deaths) & +35% Overdrive gain.',   apply: (g) => { g.shields += 6; g.odGainMult *= 1.35; } },
-  { id: 'hacker',    icon: '💎', title: 'Gate Breacher Rounds', desc: 'Flip red gates & upgrade multipliers 65% faster.',         apply: (g) => { g.gatePowerMult *= 1.65; } }
+  { id: 'reinforce', icon: '🪖', title: 'Drop Pod Squad',       desc: '+14 soldiers immediately & +10% weapon damage.',           apply: (g) => { g.addSquad(14); g.damageMult *= 1.1; } },
+  { id: 'overclock', icon: '⚡', title: 'Rapid Fire Receivers',  desc: '+24% fire rate across every soldier and vehicle.',          apply: (g) => { g.fireRateMult *= 1.24; } },
+  { id: 'piercing',  icon: '🔥', title: 'Tungsten Penetrators',  desc: '+28% bullet damage and +1 pierce on all rounds.',          apply: (g) => { g.damageMult *= 1.28; g.bonusPierce += 1; } },
+  { id: 'chopper',   icon: '🚁', title: 'Police Gunship',        desc: 'Deploy a hovering Blue Gunship Helicopter raining twin fire.', apply: (g) => { g.addVehicle('chopper'); } },
+  { id: 'cannon',    icon: '💥', title: 'Twin Siege Cannon',     desc: 'Deploy a wheeled siege cannon firing heavy splash shells.', apply: (g) => { g.addVehicle('cannon'); } },
+  { id: 'aegis',     icon: '🛡️', title: 'Aegis Shield Matrix',   desc: '+6 squad shields (block deaths) & +35% Overdrive gain.',   apply: (g) => { g.shields += 6; g.odGainMult *= 1.35; } },
+  { id: 'hacker',    icon: '💎', title: 'Gate Breacher Rounds',  desc: 'Boost domino gates & flip red drains 65% faster.',         apply: (g) => { g.gatePowerMult *= 1.65; } }
 ];
 
 const STORAGE_KEY = 'gatebreaker_3d_best_v2';
@@ -289,14 +301,14 @@ class Gatebreaker3D {
     this.scene.background = new THREE.Color(0xd9be9b);
     this.scene.fog = new THREE.Fog(0xd9be9b, 62, 118);
 
-    // Responsive Desktop (16:9) vs Mobile Portrait (9:19) 3/4 overhead camera!
-    this.camera = new THREE.PerspectiveCamera(IS_MOBILE ? 55 : 46, window.innerWidth / window.innerHeight, 0.5, 160);
+    // Responsive Desktop (16:9) vs Mobile Portrait (9:19) 3/4 overhead camera for 3-lane bridge!
+    this.camera = new THREE.PerspectiveCamera(IS_MOBILE ? 57 : 47, window.innerWidth / window.innerHeight, 0.5, 160);
     if (IS_MOBILE) {
-      this.camera.position.set(0, 21.8, 28.6);
-      this.camera.lookAt(0, 0.2, -9.0);
+      this.camera.position.set(0, 23.0, 29.8);
+      this.camera.lookAt(0, 0.2, -9.2);
     } else {
-      this.camera.position.set(0, 17.4, 24.2);
-      this.camera.lookAt(0, 0.4, -7.5);
+      this.camera.position.set(0, 18.4, 25.4);
+      this.camera.lookAt(0, 0.4, -7.8);
     }
 
     // Bright Daylight Rig
@@ -543,6 +555,10 @@ class Gatebreaker3D {
     this.updateHUD();
   }
 
+  get laneLayout() {
+    return STAGE_LANE_LAYOUTS[(this.stage - 1) % STAGE_LANE_LAYOUTS.length];
+  }
+
   clearWorldEntities() {
     while (this.worldGroup.children.length > 0) {
       this.worldGroup.remove(this.worldGroup.children[0]);
@@ -551,6 +567,7 @@ class Gatebreaker3D {
       this.vehicleGroup.remove(this.vehicleGroup.children[0]);
     }
     this.gatePairs = [];
+    this.dominoGates = [];
     this.barrels = [];
     this.barricades = [];
     this.dangerZones = [];
@@ -558,7 +575,6 @@ class Gatebreaker3D {
     this.enemies = [];
     this.boss = null;
     if (this.bossLaser) this.bossLaser.visible = false;
-    if (this.bossCleaveZone) this.bossCleaveZone.visible = false;
     if (this.bossCleaveZone) this.bossCleaveZone.visible = false;
     this.bullets = [];
     this.enemyShots = [];
@@ -600,6 +616,12 @@ class Gatebreaker3D {
 
     this.directorTimer = 0.8;
     this.hazardTimer = 4.2;
+    this.hordeTimer = 0.35;
+    this.containerTimer = 1.6;
+    this.dominoCounter = 0;
+    this.dominoDrainLeft = 0;
+    this.leakedCounter = 0;
+    this.breachCooldown = 0;
     this.waveStep = 0;
 
     this.applyStageTheme(1);
@@ -608,25 +630,35 @@ class Gatebreaker3D {
     this.updateHUD();
   }
 
+  seedStage3Lanes() {
+    // Pre-populate the continuous Domino Conveyor, first Shipping Containers, and opening Enemy River!
+    this.dominoCounter = 0;
+    this.dominoDrainLeft = 0;
+    for (let z = -18; z >= -86; z -= 3.6) {
+      this.spawnDominoGate(z);
+    }
+    this.spawnShippingContainer(-24, 'starter_weapon');
+    this.spawnShippingContainer(-44, 'starter_chopper');
+    this.spawnShippingContainer(-66, null);
+    for (let z = -26; z >= -74; z -= 6.5) {
+      this.spawnEnemyRiverRow(z);
+    }
+  }
+
   start() {
     if (!this.assetsReady) return;
     this.sfx.init();
     this.resetState();
     this.mode = 'playing';
     this.hideAllOverlays();
-    this.showBanner(`${this.diff.name} · STAGE 1`, this.diff.color, 1.6);
-
-    // Iconic opening: rolling weapon barrel (Dirtbike!) + gate pair + enemy block right away!
-    this.spawnBarrelRow(-32, true);
-    this.spawnEnemyFormation(-48, 'raider', 16);
-    this.spawnGatePair(-66, true);
-    this.directorTimer = 2.6;
+    this.showBanner(`STAGE 1 · ${this.laneLayout.hint}`, this.diff.color, 2.2);
+    this.seedStage3Lanes();
+    this.directorTimer = 4.5;
   }
 
   addVehicle(type) {
     const fuel = this.diff.vehicleFuel;
     if (this.vehicles.length >= 3) {
-      // Refresh all vehicle fuel + upgrade firepower
       for (const v of this.vehicles) {
         if (Number.isFinite(fuel)) { v.fuel = fuel; v.maxFuel = fuel; }
       }
@@ -645,8 +677,159 @@ class Gatebreaker3D {
       slot: this.vehicles.length
     });
     const fuelTxt = Number.isFinite(fuel) ? ` (${fuel}s)` : '';
-    this.addFloater(this.playerX, 2.8, Z_PLAYER, (type === 'dirtbike' ? 'DIRTBIKE' : 'SIEGE CANNON') + fuelTxt, '#38e8ff');
+    const vName = type === 'chopper' ? 'GUNSHIP CHOPPER' : type === 'cannon' ? 'SIEGE CANNON' : 'INTERCEPTOR';
+    this.addFloater(this.playerX, 2.8, Z_PLAYER, vName + fuelTxt, '#38e8ff');
     this.sfx.playPowerup();
+  }
+
+  // =========================================================================
+  // 3-LANE TOP WAR SIEGE SPAWNERS
+  // =========================================================================
+  spawnDominoGate(z = -88) {
+    const x = LANE_X[this.laneLayout.domino];
+    this.dominoCounter++;
+
+    // Periodic Red Drain Domino Stretches to prevent mindless camping!
+    if (this.dominoDrainLeft <= 0 && this.dominoCounter > 9 && this.dominoCounter % 13 === 0) {
+      this.dominoDrainLeft = this.diff.id === 'nightmare' ? 5 : this.diff.id === 'veteran' ? 4 : 2;
+    }
+
+    let kind = 'add';
+    let value = 1;
+    let maxValue = 3;
+    if (this.dominoDrainLeft > 0) {
+      this.dominoDrainLeft--;
+      kind = 'add';
+      value = this.diff.id === 'arcade' ? -1 : -2;
+      maxValue = 2;
+    } else if (this.dominoCounter % 10 === 0) {
+      kind = 'od';
+      value = 20;
+      maxValue = 40;
+    } else if (this.dominoCounter % 7 === 0) {
+      kind = Math.random() < 0.65 ? 'dmg' : 'shield';
+      value = kind === 'dmg' ? 10 : 1;
+      maxValue = kind === 'dmg' ? 25 : 3;
+    } else {
+      kind = 'add';
+      value = Math.random() < 0.22 ? 2 : 1;
+      maxValue = 4;
+    }
+
+    const squadDps = this.squad * this.weapon.dmg * this.weapon.pellets * (1 / this.weapon.cooldown) * this.damageMult * this.fireRateMult;
+    const stepHp = Math.max(24, squadDps * 0.45);
+    const mesh = createDominoGateMesh(3.85);
+    mesh.position.set(x, 0, z);
+    const d = { x, z, width: 3.85, kind, value, maxValue, hpAccum: 0, stepHp, bounce: 0, resolved: false, mesh };
+    updateDominoVisual(mesh, d);
+    this.worldGroup.add(mesh);
+    this.dominoGates.push(d);
+  }
+
+  spawnShippingContainer(z = -86, preset = null) {
+    const x = LANE_X[this.laneLayout.loot];
+    const squadDps = this.squad * this.weapon.dmg * this.weapon.pellets * (1 / this.weapon.cooldown) * this.damageMult * this.fireRateMult;
+    const vehDps = this.vehicles.reduce((s, v) => s + 115 * this.damageMult * this.fireRateMult, 0);
+    const totalDps = Math.max(45, squadDps + vehDps);
+
+    let rewardType = 'weapon';
+    let weaponId = WEAPON_KEYS[Math.floor(Math.random() * WEAPON_KEYS.length)];
+    let label = WEAPONS[weaponId].name.split(' ')[1] || WEAPONS[weaponId].name;
+    let hp = Math.round(Math.max(28, Math.min(1350, totalDps * (0.62 + Math.random() * 0.44))));
+
+    if (preset === 'starter_weapon') {
+      rewardType = 'weapon';
+      weaponId = 'minigun';
+      label = 'MINIGUN';
+      hp = 26;
+    } else if (preset === 'starter_chopper') {
+      rewardType = 'vehicle';
+      weaponId = 'chopper';
+      label = 'GUNSHIP';
+      hp = Math.round(Math.max(55, Math.min(220, totalDps * 0.68)));
+    } else {
+      const r = Math.random();
+      if (r < 0.24) {
+        rewardType = 'vehicle';
+        weaponId = 'chopper';
+        label = 'GUNSHIP';
+        hp = Math.round(Math.min(1450, hp * 1.28));
+      } else if (r < 0.42) {
+        rewardType = 'vehicle';
+        weaponId = Math.random() < 0.5 ? 'cannon' : 'dirtbike';
+        label = weaponId === 'cannon' ? 'CANNON' : 'INTERCEPTOR';
+        hp = Math.round(Math.min(1300, hp * 1.15));
+      } else if (r < 0.72) {
+        rewardType = 'weapon';
+        label = WEAPONS[weaponId].name.split(' ')[1];
+      } else if (r < 0.88) {
+        rewardType = 'od';
+        weaponId = null;
+        label = '+35% OD';
+        hp = Math.round(hp * 0.85);
+      } else {
+        rewardType = 'shield';
+        weaponId = null;
+        label = '+3 SHIELD';
+        hp = Math.round(hp * 0.9);
+      }
+    }
+
+    const mesh = createShippingContainerMesh(hp, rewardType, weaponId, label);
+    mesh.position.set(x, 0, z);
+    this.worldGroup.add(mesh);
+
+    this.barrels.push({
+      x, z, hp, maxHp: hp,
+      radius: 1.82, halfDepth: 2.3, isContainer: true,
+      rewardType, weaponId, label, mesh, bounce: 0, dead: false
+    });
+
+    // Nightmare Greed Crate: drop armored shield knights right in front of top containers!
+    if (!preset && this.diff.greedBarrels && (rewardType === 'vehicle' || weaponId === 'rocket' || weaponId === 'laser')) {
+      for (let k = -1; k <= 1; k++) {
+        const kHp = 40 * (1 + (this.stage - 1) * 0.6) * this.diff.enemyHpMult;
+        this.enemies.push({
+          kind: 'knight', x: x + k * 0.95, z: z + 3.2, hp: kHp, maxHp: kHp,
+          speed: 3.4, radius: 0.45, dmg: 2, hitFlash: 0, animOff: Math.random() * 6, dead: false
+        });
+      }
+    }
+  }
+
+  spawnEnemyRiverRow(z = -84) {
+    const laneX = LANE_X[this.laneLayout.horde];
+    const diff = this.diff;
+    const stageScale = (1 + (this.stage - 1) * 0.65) * diff.enemyHpMult;
+    const squadFactor = diff.id === 'arcade'
+      ? (1 + Math.min(1.6, this.squad * 0.012))
+      : (1 + Math.min(3.8, this.squad * 0.022));
+
+    const isKnightRow = Math.random() < (diff.id === 'arcade' ? 0.18 : 0.34);
+    const cols = 4;
+    const rows = 2;
+    const unitHp = (isKnightRow ? 34 : 18) * stageScale * squadFactor;
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (this.enemies.length >= MAX_RAIDERS + MAX_KNIGHTS - 6) break;
+        const xOff = (c - (cols - 1) * 0.5) * 0.96 + (Math.random() - 0.5) * 0.16;
+        const x = laneX + xOff;
+        this.enemies.push({
+          kind: isKnightRow ? 'knight' : 'raider',
+          x,
+          z: z - r * 1.05 + (Math.random() - 0.5) * 0.22,
+          hp: unitHp,
+          maxHp: unitHp,
+          speed: isKnightRow ? 3.0 : 4.8 + Math.random() * 0.8,
+          radius: 0.45,
+          dmg: isKnightRow ? 2 : 1,
+          hitFlash: 0,
+          animOff: Math.random() * Math.PI * 2,
+          dead: false
+        });
+      }
+    }
   }
 
   // =========================================================================
@@ -970,13 +1153,14 @@ class Gatebreaker3D {
     const dpsEst = Math.max(70, (this.squad + this.vehicles.length * 6) * this.weapon.dmg * (1 / this.weapon.cooldown) * this.damageMult);
     const bossHp = Math.round(Math.max(1600 * this.stage, dpsEst * 7.8) * this.diff.bossHpMult);
 
+    const hordeX = LANE_X[this.laneLayout.horde];
     const mesh = createBossMesh(this.stage);
-    mesh.position.set(0, 0, -70);
+    mesh.position.set(hordeX, 0, -70);
     this.worldGroup.add(mesh);
 
     this.boss = {
       name: theme.bossName,
-      x: 0,
+      x: hordeX,
       z: -58,
       vx: 2.6 + this.stage * 0.35,
       marchSpeed: 2.8 + this.stage * 0.32,
@@ -985,7 +1169,7 @@ class Gatebreaker3D {
       vulnerableTimer: 0,   // Dodging melee cleave exposes boss for 1.5x damage!
       cleaveState: 'march', // march | windup | recover
       cleaveTimer: 0,
-      cleaveX: 0,
+      cleaveX: hordeX,
       tntTimer: 4.5,
       hp: bossHp,
       maxHp: bossHp,
@@ -994,15 +1178,17 @@ class Gatebreaker3D {
       phase2: false,
       laserState: 'idle',
       laserTimer: 3.5,
-      laserX: 0,
+      laserX: hordeX,
       laserDir: 1,
       laserHitCd: 0,
       hitFlash: 0,
       mesh
     };
 
-    // Escort purple knight phalanx behind boss (Image #2 vibe!)
-    this.spawnEnemyFormation(-40, 'knight', 28);
+    // Escort purple knight river behind the Boss!
+    for (let z = -64; z >= -76; z -= 4.2) {
+      this.spawnEnemyRiverRow(z);
+    }
 
     document.getElementById('bossName').textContent = theme.bossName;
     document.getElementById('bossBar').classList.add('active');
@@ -1265,10 +1451,10 @@ class Gatebreaker3D {
       this.detonateArea(br.x, br.z, 5.6, (160 + this.stage * 90) * this.damageMult, 0xff4d3b, true);
       this.addFloater(br.x, 2.2, br.z, 'KABOOM!', '#fde047');
     } else {
-      // Wood plank explosion!
-      this.spawnParticles(br.x, 1.0, br.z, 0x9c6131, 20, 1.5);
-      this.spawnParticles(br.x, 1.2, br.z, 0xfde047, 14, 1.3);
-      this.spawnImpactRing(br.x, 1.2, br.z, 0x38e8ff, 3.6);
+      // Shipping container steel shard burst OR wood plank explosion!
+      this.spawnParticles(br.x, 1.1, br.z, br.isContainer ? 0xe0a124 : 0x9c6131, 24, 1.6);
+      this.spawnParticles(br.x, 1.3, br.z, 0xfde047, 16, 1.4);
+      this.spawnImpactRing(br.x, 1.2, br.z, 0x38e8ff, br.isContainer ? 4.4 : 3.6);
 
       if (br.rewardType === 'vehicle') {
         this.addVehicle(br.weaponId);
@@ -1279,8 +1465,12 @@ class Gatebreaker3D {
         this.addSquad(7 + this.stage * 3);
       } else if (br.rewardType === 'shield') {
         this.sfx.playPowerup();
-        this.shields += 2;
-        this.addFloater(br.x, 2.3, br.z, '+2 SHIELDS!', '#4ade80');
+        this.shields += br.isContainer ? 3 : 2;
+        this.addFloater(br.x, 2.3, br.z, br.isContainer ? '+3 SHIELDS!' : '+2 SHIELDS!', '#4ade80');
+      } else if (br.rewardType === 'od') {
+        this.sfx.playPowerup();
+        this.overdrive = Math.min(100, this.overdrive + 35 * this.odGainMult);
+        this.addFloater(br.x, 2.4, br.z, '+35% OVERDRIVE!', '#fde047');
       }
     }
   }
@@ -1420,30 +1610,59 @@ class Gatebreaker3D {
       this.fireVolley();
     }
 
-    // Companion Vehicles Auto-Fire + Timed Fuel (Veteran 25s, Nightmare 18s)
+    // Companion Vehicles Auto-Fire (Hovering Gunship Chopper, Interceptor, Siege Cannon) + Timed Fuel
     for (let idx = this.vehicles.length - 1; idx >= 0; idx--) {
       const v = this.vehicles[idx];
       if (Number.isFinite(v.fuel)) {
         v.fuel -= dt;
         if (v.fuel <= 0) {
           this.vehicleGroup.remove(v.mesh);
-          this.spawnParticles(v.mesh.position.x, 1.0, v.mesh.position.z, 0x94a3b8, 16, 1.2);
-          this.addFloater(v.mesh.position.x, 2.3, Z_PLAYER, `${v.type === 'dirtbike' ? 'DIRTBIKE' : 'CANNON'} OUT OF FUEL!`, '#fb923c');
+          this.spawnParticles(v.mesh.position.x, v.type === 'chopper' ? 3.5 : 1.0, v.mesh.position.z, 0x94a3b8, 16, 1.2);
+          const vLabel = v.type === 'chopper' ? 'GUNSHIP' : v.type === 'cannon' ? 'CANNON' : 'INTERCEPTOR';
+          this.addFloater(v.mesh.position.x, 2.4, Z_PLAYER, `${vLabel} OUT OF FUEL!`, '#fb923c');
           this.vehicles.splice(idx, 1);
           continue;
         }
       }
-      const side = idx === 0 ? -1.85 : idx === 1 ? 1.85 : 0;
-      const targetX = Math.max(-HALF_ROAD + 0.85, Math.min(HALF_ROAD - 0.85, this.playerX + side));
-      const targetZ = idx === 2 ? Z_PLAYER - 1.9 : Z_PLAYER - 0.4;
-      v.mesh.position.set(targetX, Math.abs(Math.sin(this.time * 16 + idx)) * 0.08, targetZ);
-      v.mesh.rotation.z = -Math.max(-0.22, Math.min(0.22, this.playerVx * 0.02));
+      const isChopper = v.type === 'chopper';
+      const isCannon = v.type === 'cannon';
+      const side = idx === 0 ? -2.05 : idx === 1 ? 2.05 : 0;
+      const targetX = Math.max(-HALF_ROAD + 0.9, Math.min(HALF_ROAD - 0.9, this.playerX + side));
+      const targetZ = isChopper ? Z_PLAYER - 1.3 : idx === 2 ? Z_PLAYER - 1.9 : Z_PLAYER - 0.4;
+      const targetY = isChopper
+        ? 3.7 + Math.sin(this.time * 4.2 + idx * 1.4) * 0.24
+        : Math.abs(Math.sin(this.time * 16 + idx)) * 0.08;
+      v.mesh.position.set(targetX, targetY, targetZ);
+      v.mesh.rotation.z = -Math.max(-0.26, Math.min(0.26, this.playerVx * (isChopper ? 0.025 : 0.02)));
+      if (isChopper) {
+        v.mesh.rotation.x = 0.09; // Slight forward attack pitch!
+        if (v.mesh.userData.rotorHub) v.mesh.userData.rotorHub.rotation.y += dt * 24;
+        if (v.mesh.userData.tailRotor) v.mesh.userData.tailRotor.rotation.x += dt * 28;
+      }
 
       v.fireTimer -= dt * this.fireRateMult * odRate;
       if (v.fireTimer <= 0) {
-        const isCannon = v.type === 'cannon';
-        v.fireTimer = isCannon ? 0.48 : 0.18;
-        if (this.bullets.length < MAX_BULLETS) {
+        v.fireTimer = isChopper ? 0.14 : isCannon ? 0.48 : 0.18;
+        if (isChopper) {
+          // Twin side-mounted gunship tracer bursts!
+          [-0.68, 0.68].forEach((ox) => {
+            if (this.bullets.length < MAX_BULLETS) {
+              this.bullets.push({
+                x: targetX + ox, y: targetY - 0.25, z: targetZ - 1.0,
+                minZ: (targetZ - 1.0) - 44,
+                vx: 0, vz: -96,
+                dmg: 18 * this.damageMult * (1 + this.stage * 0.35),
+                pierce: 1,
+                splash: 0,
+                color: 0x38e8ff,
+                len: 2.7,
+                rad: 0.14,
+                hitSet: new Set()
+              });
+            }
+          });
+          this.sfx.playShoot('dirtbike');
+        } else if (this.bullets.length < MAX_BULLETS) {
           this.bullets.push({
             x: targetX, y: 1.05, z: targetZ - 0.9,
             minZ: (targetZ - 0.9) - (isCannon ? 42 : 38),
@@ -1474,10 +1693,39 @@ class Gatebreaker3D {
       }
     }
 
-    // Stage progress & curated wave director
+    // Stage progress & Continuous 3-Lane Top War Siege Spawners!
+    // Lane A: Continuous Domino Gate Conveyor (always stocked bumper-to-bumper)
+    let minDominoZ = 999;
+    for (const d of this.dominoGates) {
+      if (d.z < minDominoZ) minDominoZ = d.z;
+    }
+    if (this.dominoGates.length === 0) {
+      this.spawnDominoGate(-84);
+    } else {
+      while (minDominoZ > -85) {
+        minDominoZ -= 3.6;
+        this.spawnDominoGate(minDominoZ);
+      }
+    }
+
+    // Lane B: Continuous Numbered Shipping Containers
+    this.containerTimer -= dt;
+    if (this.containerTimer <= 0) {
+      this.spawnShippingContainer(-86, null);
+      this.containerTimer = this.bossActive ? 6.6 : Math.max(3.6, 5.0 - this.stage * 0.2);
+    }
+
+    // Lane C: Continuous Unbroken Enemy River (until Boss enters) + Special Threats
     if (!this.bossSpawned) {
-      this.stageProgress = Math.min(100, this.stageProgress + dt * 2.55);
+      this.stageProgress = Math.min(100, this.stageProgress + dt * 2.45);
       this.score += dt * (10 + this.stage * 5) * this.diff.scoreMult;
+
+      this.hordeTimer -= dt;
+      if (this.hordeTimer <= 0) {
+        this.spawnEnemyRiverRow(-84);
+        this.hordeTimer = Math.max(0.78, 1.32 - this.stage * 0.08);
+      }
+
       this.directorTimer -= dt;
       if (this.stageProgress >= 100) {
         this.spawnBoss();
@@ -1485,11 +1733,11 @@ class Gatebreaker3D {
         this.runDirector();
       }
     } else if (this.bossActive) {
-      this.directorTimer -= dt;
-      if (this.directorTimer <= 0) {
-        if (Math.random() < 0.5) this.spawnBarrelRow(-74);
-        else this.spawnGatePair(-74, true);
-        this.directorTimer = 6.2;
+      // Keep light reinforcement stream behind Boss during fight
+      this.hordeTimer -= dt;
+      if (this.hordeTimer <= 0) {
+        this.spawnEnemyRiverRow(-82);
+        this.hordeTimer = 3.2;
       }
     }
 
@@ -1568,16 +1816,54 @@ class Gatebreaker3D {
       }
       if (consumed) { this.bullets.splice(i, 1); continue; }
 
-      // 2. Rolling Barrels (Wood splinters + white slash impact ring like Image #1!)
+      // 1B. Continuous 3-Lane Domino Gates (shooting upgrades +1 -> +2 or flips Red -2 Drain blue!)
+      for (const d of this.dominoGates) {
+        if (d.resolved) continue;
+        if (Math.abs(b.z - d.z) < 1.15 && Math.abs(b.x - d.x) <= d.width * 0.52) {
+          if (d.z < -36) {
+            if (b.pierce > 0) b.pierce--;
+            else consumed = true;
+            break;
+          }
+          d.bounce = 1.0;
+          d.hpAccum += b.dmg * this.gatePowerMult;
+          let changed = false;
+          while (d.hpAccum >= d.stepHp && d.value < d.maxValue) {
+            d.hpAccum -= d.stepHp;
+            const prev = d.value;
+            const inc = (d.kind === 'od' || d.kind === 'dmg') ? 5 : 1;
+            d.value = Math.min(d.maxValue, d.value + inc);
+            changed = true;
+            if (prev < 0 && d.value >= 0) {
+              if (d.value === 0) d.value = 1;
+              this.sfx.playGateFlip();
+              this.spawnParticles(d.x, 1.3, d.z, 0x38e8ff, 14, 1.3);
+              this.addFloater(d.x, 2.5, d.z, 'FLIPPED!', '#38e8ff');
+            } else {
+              this.sfx.playGateTick(d.value > 0);
+            }
+          }
+          if (changed) updateDominoVisual(d.mesh, d);
+          this.spawnParticles(b.x, 1.05, d.z, d.value >= 0 ? 0x38e8ff : 0xff4769, 2, 0.5);
+          if (b.pierce > 0) b.pierce--;
+          else consumed = true;
+          break;
+        }
+      }
+      if (consumed) { this.bullets.splice(i, 1); continue; }
+
+      // 2. Shipping Containers & Rolling Barrels
       for (const br of this.barrels) {
         if (br.dead) continue;
-        if (Math.abs(b.z - br.z) < 1.45 && Math.abs(b.x - br.x) < br.radius + 0.35) {
+        const zHalf = br.halfDepth || 1.45;
+        if (Math.abs(b.z - br.z) < zHalf + 0.35 && Math.abs(b.x - br.x) < br.radius + 0.35) {
           br.hp -= b.dmg;
           br.bounce = 1.0;
           updateBarrelLabel(br.mesh, br.hp);
           this.sfx.playWoodHit();
-          this.spawnImpactRing(b.x, 1.05, br.z + 1.05, 0x7be8ff, 1.85);
-          this.spawnParticles(b.x, 1.0, br.z + 0.5, br.rewardType === 'nuke' ? 0xff4757 : 0x9c6131, 4, 0.85);
+          const hitZ = br.z + zHalf;
+          this.spawnImpactRing(b.x, 1.15, hitZ, 0x7be8ff, br.isContainer ? 2.2 : 1.85);
+          this.spawnParticles(b.x, 1.05, hitZ - 0.2, br.rewardType === 'nuke' ? 0xff4757 : br.isContainer ? 0xe0a124 : 0x9c6131, 4, 0.85);
           if (br.hp <= 0) this.crackBarrel(br);
           if (b.splash > 0) this.detonateArea(b.x, b.z, b.splash, b.dmg * 0.7, b.color);
           if (b.pierce > 0) b.pierce--;
@@ -1668,22 +1954,73 @@ class Gatebreaker3D {
       }
     }
 
-    // Update Rolling Barrels
+    // Update Continuous 3-Lane Domino Gates (+1 ding-ding-ding conveyor + Red Drain stretches!)
     const squadRad = Math.min(2.1, 0.7 + Math.sqrt(this.squad) * 0.2);
     const colLossPct = this.diff.collisionLossPct;
+    for (let i = this.dominoGates.length - 1; i >= 0; i--) {
+      const d = this.dominoGates[i];
+      d.z += runSpeed * dt;
+      d.mesh.position.set(d.x, 0, d.z);
+      d.bounce = Math.max(0, d.bounce - dt * 9);
+      const s = 1 + d.bounce * 0.08;
+      d.mesh.scale.set(s, s, 1);
+
+      if (!d.resolved && Math.abs(d.z - Z_PLAYER) < 1.25 && Math.abs(this.playerX - d.x) < d.width * 0.5 + squadRad * 0.35) {
+        d.resolved = true;
+        const good = d.value > 0;
+        this.sfx.playGateTick(good);
+        this.spawnParticles(d.x, 1.2, d.z, good ? 0x38e8ff : 0xff3b5c, 12, 1.15);
+        if (d.kind === 'add') {
+          if (d.value > 0) this.addSquad(d.value);
+          else this.hurtSquad(Math.abs(d.value), d.x);
+        } else if (d.kind === 'od') {
+          this.overdrive = Math.min(100, this.overdrive + d.value * this.odGainMult);
+          this.addFloater(this.playerX, 2.5, Z_PLAYER, `+${d.value}% OD!`, '#fde047');
+        } else if (d.kind === 'dmg') {
+          this.damageMult = Math.min(5.0, this.damageMult * (1 + d.value / 100));
+          this.addFloater(this.playerX, 2.5, Z_PLAYER, `+${d.value}% DMG!`, '#c084fc');
+        } else if (d.kind === 'shield') {
+          this.shields += d.value;
+          this.addFloater(this.playerX, 2.5, Z_PLAYER, `+${d.value} SHIELD!`, '#4ade80');
+        }
+        if (good) this.score += 45 * this.diff.scoreMult;
+        this.worldGroup.remove(d.mesh);
+        this.dominoGates.splice(i, 1);
+        continue;
+      }
+      if (d.z > 16) {
+        this.worldGroup.remove(d.mesh);
+        this.dominoGates.splice(i, 1);
+      }
+    }
+
+    // Update Shipping Containers & Rolling Barrels
     for (let i = this.barrels.length - 1; i >= 0; i--) {
       const br = this.barrels[i];
       if (br.dead) { this.barrels.splice(i, 1); continue; }
-      br.z += runSpeed * 0.88 * dt;
+      const speedMult = br.isContainer ? 0.72 : 0.88;
+      br.z += runSpeed * speedMult * dt;
       br.mesh.position.z = br.z;
-      br.mesh.userData.barrelMesh.rotation.x += runSpeed * 0.88 * dt * 1.1;
-      br.mesh.userData.preview.rotation.y += dt * 1.6;
-      br.mesh.userData.preview.position.y = br.mesh.userData.radius * 2.08 + 0.2 + Math.sin(this.time * 4.5 + br.x) * 0.14;
+      if (br.mesh.userData.barrelMesh) {
+        br.mesh.userData.barrelMesh.rotation.x += runSpeed * speedMult * dt * 1.1;
+      }
+      if (br.mesh.userData.preview) {
+        br.mesh.userData.preview.rotation.y += dt * 1.45;
+        const basePy = br.mesh.userData.basePreviewY || (br.mesh.userData.radius * 2.08 + 0.2);
+        br.mesh.userData.preview.position.y = basePy + Math.sin(this.time * 4.2 + br.x) * 0.14;
+        // Spin helicopter preview rotors on top of the holo-pad!
+        const firstChild = br.mesh.userData.preview.children[0];
+        if (firstChild && firstChild.userData && firstChild.userData.isChopper) {
+          if (firstChild.userData.rotorHub) firstChild.userData.rotorHub.rotation.y += dt * 16;
+          if (firstChild.userData.tailRotor) firstChild.userData.tailRotor.rotation.x += dt * 20;
+        }
+      }
       br.bounce = Math.max(0, br.bounce - dt * 10);
-      const sc = 1 + br.bounce * 0.1;
+      const sc = 1 + br.bounce * 0.08;
       br.mesh.scale.setScalar(sc);
 
-      if (Math.abs(br.z - Z_PLAYER) < 1.35 && Math.abs(br.x - this.playerX) < br.radius + squadRad * 0.7) {
+      const zHit = (br.halfDepth || 1.35) + 0.35;
+      if (Math.abs(br.z - Z_PLAYER) < zHit && Math.abs(br.x - this.playerX) < br.radius + squadRad * 0.62) {
         br.dead = true;
         this.worldGroup.remove(br.mesh);
         if (br.rewardType === 'nuke') {
@@ -1764,17 +2101,23 @@ class Gatebreaker3D {
       }
     }
 
-    // Update Enemy Swarms (Raiders, Armored Knights, Fast Suicide Chargers!)
+    // Update Enemy Swarms (Enemy River stays in its lane; Nightmare Chargers home across lanes!)
+    this.breachCooldown = Math.max(0, (this.breachCooldown || 0) - dt);
+    const hordeLaneX = LANE_X[this.laneLayout.horde];
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (e.dead) { this.enemies.splice(i, 1); continue; }
       e.hitFlash = Math.max(0, e.hitFlash - dt);
-      e.z += (runSpeed * 0.55 + e.speed) * dt;
-      const steerRange = e.kind === 'charger' ? -45 : -20;
-      const steerRate = e.kind === 'charger' ? 5.8 : 2.6;
-      if (e.z > steerRange) {
+      e.z += (runSpeed * 0.48 + e.speed) * dt;
+      if (e.kind === 'charger') {
+        if (e.z > -45) {
+          const dx = this.playerX - e.x;
+          e.x += Math.sign(dx) * Math.min(Math.abs(dx), dt * 5.6);
+        }
+      } else if (e.z > -16 && Math.abs(this.playerX - hordeLaneX) < 2.2) {
+        // Only lean slightly toward player if player is actually fighting in the Enemy River lane!
         const dx = this.playerX - e.x;
-        e.x += Math.sign(dx) * Math.min(Math.abs(dx), dt * steerRate);
+        e.x += Math.sign(dx) * Math.min(Math.abs(dx), dt * 1.8);
       }
       if (Math.abs(e.z - Z_PLAYER) < 1.15 && Math.abs(e.x - this.playerX) < e.radius + squadRad * 0.72) {
         e.dead = true;
@@ -1789,7 +2132,20 @@ class Gatebreaker3D {
         this.enemies.splice(i, 1);
         continue;
       }
-      if (e.z > 18) this.enemies.splice(i, 1);
+      if (e.z > Z_PLAYER + 3.0) {
+        // Steady Line-Breach Pressure: ignoring the river for too long chips your squad!
+        this.enemies.splice(i, 1);
+        if (this.mode === 'playing') {
+          this.leakedCounter++;
+          const breachEvery = this.diff.id === 'arcade' ? 12 : this.diff.id === 'veteran' ? 8 : 5;
+          if (this.leakedCounter >= breachEvery && this.breachCooldown <= 0) {
+            this.leakedCounter = 0;
+            this.breachCooldown = 0.85;
+            this.hurtSquad(1, e.x);
+            this.addFloater(e.x, 2.2, Z_PLAYER + 1.2, 'LINE BREACHED! -1', '#ff4769');
+          }
+        }
+      }
     }
 
     // Update Boss — Relentlessly Advances Down Bridge + Firepower Slowdown + TNT Stagger + Telegraphed Melee Cleave!
@@ -2026,32 +2382,39 @@ class Gatebreaker3D {
   }
 
   runDirector() {
-    const p = this.waveStep % 6;
+    // Special tactical events layered onto the 3-Lane Top War Siege flow!
+    const p = this.waveStep % 4;
     this.waveStep++;
+    const hordeX = LANE_X[this.laneLayout.horde];
+
     if (p === 0) {
-      this.spawnGatePair(Z_SPAWN);
-      if (this.diff.sawblades) this.spawnSawblade(Z_SPAWN - 10);
-      this.directorTimer = 2.6;
+      // Drop a red explosive TNT drum inside the Enemy River for chain-reaction satisfaction!
+      const tx = hordeX + (Math.random() - 0.5) * 1.8;
+      const hp = Math.round(30 * (1 + (this.stage - 1) * 0.55) * this.diff.enemyHpMult);
+      const m = createHorizontalBarrelMesh(hp, 'nuke', null, 'BOOM!');
+      m.position.set(tx, 0, -76);
+      this.worldGroup.add(m);
+      this.barrels.push({ x: tx, z: -76, hp, maxHp: hp, radius: 1.0, rewardType: 'nuke', weaponId: null, label: 'BOOM!', mesh: m, bounce: 0, dead: false });
+      this.directorTimer = 4.6;
     } else if (p === 1) {
-      this.spawnEnemyFormation(Z_SPAWN, 'raider');
-      if (this.diff.chargers && Math.random() < 0.65) this.spawnChargerPack(Z_SPAWN - 14);
-      this.directorTimer = 2.7;
+      if (this.diff.sawblades) this.spawnSawblade(Z_SPAWN);
+      else this.spawnEnemyRiverRow(-78);
+      this.directorTimer = 4.8;
     } else if (p === 2) {
-      this.spawnBarrelRow(Z_SPAWN);
-      this.directorTimer = 2.4;
-    } else if (p === 3) {
-      this.spawnEnemyFormation(Z_SPAWN, 'knight');
-      if (this.diff.sawblades) this.spawnSawblade(Z_SPAWN - 12);
-      this.directorTimer = 3.0;
-    } else if (p === 4) {
-      this.spawnBarricade(Z_SPAWN);
-      this.spawnGatePair(Z_SPAWN - 14);
-      this.directorTimer = 3.1;
+      if (this.diff.chargers) this.spawnChargerPack(Z_SPAWN);
+      else {
+        // Armored knight surge inside Enemy River!
+        for (let z = -76; z >= -82; z -= 2.8) this.spawnEnemyRiverRow(z);
+      }
+      this.directorTimer = 5.0;
     } else {
-      this.spawnBarrelRow(Z_SPAWN);
-      if (this.diff.chargers) this.spawnChargerPack(Z_SPAWN - 16);
-      else this.spawnEnemyFormation(Z_SPAWN - 16, 'auto');
-      this.directorTimer = 3.1;
+      // Skull barricade inside Enemy River lane
+      const hp = Math.round(90 * (1 + (this.stage - 1) * 0.8) * this.diff.enemyHpMult);
+      const m = createBarricadeMesh(hp);
+      m.position.set(hordeX, 0, -82);
+      this.worldGroup.add(m);
+      this.barricades.push({ x: hordeX, z: -82, width: 3.6, hp, maxHp: hp, mesh: m, dead: false });
+      this.directorTimer = 5.2;
     }
   }
 
@@ -2089,13 +2452,13 @@ class Gatebreaker3D {
       this.shieldRing.visible = false;
     }
 
-    // Subtle dynamic camera follow + screen shake (Desktop 16:9 vs Mobile Portrait!)
+    // Subtle dynamic camera follow + screen shake (Desktop 16:9 vs Mobile Portrait for 3-Lane Bridge!)
     const camShakeX = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
     const camShakeY = this.shake > 0 ? (Math.random() - 0.5) * this.shake * 0.6 : 0;
-    const baseY = IS_MOBILE ? 21.8 : 17.4;
-    const baseZ = IS_MOBILE ? 28.6 : 24.2;
-    const lookZ = IS_MOBILE ? -9.0 : -7.5;
-    this.camera.position.x += (this.playerX * (IS_MOBILE ? 0.18 : 0.24) - this.camera.position.x) * Math.min(1, dt * 6) + camShakeX;
+    const baseY = IS_MOBILE ? 23.0 : 18.4;
+    const baseZ = IS_MOBILE ? 29.8 : 25.4;
+    const lookZ = IS_MOBILE ? -9.2 : -7.8;
+    this.camera.position.x += (this.playerX * (IS_MOBILE ? 0.16 : 0.22) - this.camera.position.x) * Math.min(1, dt * 6) + camShakeX;
     this.camera.position.y = baseY + camShakeY;
     this.camera.position.z = baseZ;
     this.camera.lookAt(this.playerX * 0.12, 0.3, lookZ);
@@ -2233,30 +2596,34 @@ class Gatebreaker3D {
 
     // Clear remaining stage props but keep player's squad & companion vehicles!
     for (const p of this.gatePairs) this.worldGroup.remove(p.left.mesh, p.right.mesh);
+    for (const d of this.dominoGates) this.worldGroup.remove(d.mesh);
     for (const br of this.barrels) this.worldGroup.remove(br.mesh);
     for (const bar of this.barricades) this.worldGroup.remove(bar.mesh);
     for (const s of this.enemyShots) this.worldGroup.remove(s.mesh);
     for (const dz of this.dangerZones) this.worldGroup.remove(dz.mesh);
     for (const sw of this.sawblades) this.worldGroup.remove(sw.mesh);
     this.gatePairs = [];
+    this.dominoGates = [];
     this.barrels = [];
     this.barricades = [];
     this.dangerZones = [];
     this.sawblades = [];
     this.enemies = [];
     this.enemyShots = [];
+    this.leakedCounter = 0;
     if (this.bossLaser) this.bossLaser.visible = false;
     if (this.bossCleaveZone) this.bossCleaveZone.visible = false;
 
     this.applyStageTheme(this.stage);
     this.waveStep = 0;
-    this.directorTimer = 1.0;
+    this.directorTimer = 4.2;
+    this.hordeTimer = 0.5;
+    this.containerTimer = 2.0;
     this.hideAllOverlays();
     this.mode = 'playing';
     const theme = STAGE_THEMES[(this.stage - 1) % STAGE_THEMES.length];
-    this.showBanner(`STAGE ${this.stage} · ${theme.name}`, '#fde047', 2.0);
-    this.spawnGatePair(-58, true);
-    this.spawnBarrelRow(-36);
+    this.showBanner(`STAGE ${this.stage} · ${this.laneLayout.hint}`, '#fde047', 2.4);
+    this.seedStage3Lanes();
   }
 
   triggerGameOver() {

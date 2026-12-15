@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createWoodBarrelTexture, drawOutlinedBadge, createBarricadeTexture } from './textures.js';
+import { createWoodBarrelTexture, drawOutlinedBadge, createBarricadeTexture, createContainerTexture } from './textures.js';
 import { cloneRiggedGLB, clonePropGLB, extractInstancedMeshData } from './assets.js';
 
 const MAT = {
@@ -26,6 +26,10 @@ const BARREL_WOOD_MAT = new THREE.MeshStandardMaterial({ map: WOOD_BARREL_TEX, r
 const BARREL_TNT_MAT = new THREE.MeshStandardMaterial({ map: TNT_BARREL_TEX, roughness: 0.45, metalness: 0.25 });
 const BARREL_CAP_MAT = new THREE.MeshStandardMaterial({ color: 0x7d4c24, roughness: 0.82 });
 const BARREL_TNT_CAP_MAT = new THREE.MeshStandardMaterial({ color: 0x3b1218, roughness: 0.6 });
+
+const CONTAINER_GOLD_MAT = new THREE.MeshStandardMaterial({ map: createContainerTexture('gold'), roughness: 0.52, metalness: 0.25 });
+const CONTAINER_TEAL_MAT = new THREE.MeshStandardMaterial({ map: createContainerTexture('teal'), roughness: 0.48, metalness: 0.25 });
+const CONTAINER_RED_MAT = new THREE.MeshStandardMaterial({ map: createContainerTexture('red'), roughness: 0.45, metalness: 0.28 });
 
 // =========================================================================
 // 1. RIGGED KENNEY 3D PLAYER SOLDIER (Skeletal Sprint Animation + Blue Helmet + Blaster!)
@@ -93,21 +97,91 @@ export function createPlayerSoldierMesh(animOffset = 0) {
 }
 
 // =========================================================================
-// 2. COMPANION 3D VEHICLES (Real Kenney GLB Police Interceptor / Racer + Wheeled Siege Cannon!)
+// 2. COMPANION 3D VEHICLES (Gunship Helicopter + Police Interceptor + Siege Cannon!)
 // =========================================================================
+export function createHelicopterMesh() {
+  const g = new THREE.Group();
+
+  // Chunky stylized blue police gunship fuselage (Top War Images #2 & #3!)
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.82, 1.85), MAT.blueHelmet);
+  body.position.set(0, 0.65, 0);
+  body.castShadow = true;
+  g.add(body);
+
+  // Curved glass cockpit nose pointing downrange (-Z)
+  const noseMat = new THREE.MeshStandardMaterial({ color: 0x93e4ff, roughness: 0.15, metalness: 0.35 });
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.58, 12, 10), noseMat);
+  nose.scale.set(0.92, 0.72, 1.15);
+  nose.position.set(0, 0.68, -0.78);
+  g.add(nose);
+
+  // White tactical stripe
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.16, 1.25), MAT.chrome);
+  stripe.position.set(0, 0.55, 0.15);
+  g.add(stripe);
+
+  // Tail boom + tail fin
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.32, 1.65), MAT.bluePants);
+  tail.position.set(0, 0.76, 1.55);
+  tail.castShadow = true;
+  const fin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.78, 0.48), MAT.blueHelmet);
+  fin.position.set(0, 1.04, 2.25);
+  g.add(tail, fin);
+
+  // Landing skids
+  const skidGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.75, 8);
+  skidGeo.rotateX(Math.PI / 2);
+  const skidL = new THREE.Mesh(skidGeo, MAT.gunMetal);
+  skidL.position.set(-0.56, 0.12, -0.05);
+  const skidR = new THREE.Mesh(skidGeo, MAT.gunMetal);
+  skidR.position.set(0.56, 0.12, -0.05);
+  g.add(skidL, skidR);
+
+  // Twin side-mounted autocannons
+  const gunGeo = new THREE.CylinderGeometry(0.07, 0.08, 0.95, 8);
+  gunGeo.rotateX(Math.PI / 2);
+  const gunL = new THREE.Mesh(gunGeo, MAT.gunMetal);
+  gunL.position.set(-0.72, 0.48, -0.58);
+  const gunR = new THREE.Mesh(gunGeo, MAT.gunMetal);
+  gunR.position.set(0.72, 0.48, -0.58);
+  g.add(gunL, gunR);
+
+  // Spinning Main Rotor
+  const rotorHub = new THREE.Group();
+  rotorHub.position.set(0, 1.24, -0.05);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.25, 8), MAT.gunMetal);
+  mast.position.y = -0.1;
+  const bladeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4 });
+  const b1 = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.05, 0.22), bladeMat);
+  const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.05, 2.9), bladeMat);
+  rotorHub.add(mast, b1, b2);
+  g.add(rotorHub);
+
+  // Spinning Tail Rotor
+  const tailRotor = new THREE.Group();
+  tailRotor.position.set(0.16, 1.06, 2.25);
+  const tb = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.65, 0.12), bladeMat);
+  tailRotor.add(tb);
+  g.add(tailRotor);
+
+  g.userData = { rotorHub, tailRotor, isChopper: true };
+  return g;
+}
+
 export function createVehicleMesh(type = 'dirtbike') {
+  if (type === 'chopper') return createHelicopterMesh();
   const g = new THREE.Group();
   if (type === 'cannon') {
     const glb = clonePropGLB('cannon', 1.35);
     if (glb) {
-      glb.rotation.y = Math.PI; // barrel pointing downrange -Z
+      glb.rotation.y = Math.PI;
       g.add(glb);
       return g;
     }
   } else {
     const glb = clonePropGLB('car_police', 1.25) || clonePropGLB('car_scout', 1.15);
     if (glb) {
-      glb.rotation.y = Math.PI; // nose pointing downrange -Z
+      glb.rotation.y = Math.PI;
       g.add(glb);
       return g;
     }
@@ -119,14 +193,20 @@ export function createVehicleMesh(type = 'dirtbike') {
 }
 
 // =========================================================================
-// 3. FLOATING 3D REWARD ICONS ABOVE BARRELS (Real GLB Weapons & Vehicles!)
+// 3. FLOATING 3D REWARD ICONS ABOVE CONTAINERS & BARRELS
 // =========================================================================
 export function createRewardPreviewMesh(rewardType, weaponId) {
   const g = new THREE.Group();
 
-  if (rewardType === 'vehicle') {
+  if (rewardType === 'vehicle' && weaponId === 'chopper') {
+    const heli = createHelicopterMesh();
+    heli.scale.setScalar(0.76);
+    heli.rotation.y = Math.PI * 0.35;
+    g.add(heli);
+    return g;
+  } else if (rewardType === 'vehicle') {
     const key = weaponId === 'cannon' ? 'cannon' : 'car_police';
-    const prop = clonePropGLB(key, 1.05);
+    const prop = clonePropGLB(key, 1.15);
     if (prop) {
       prop.rotation.y = Math.PI * 0.45;
       g.add(prop);
@@ -141,9 +221,9 @@ export function createRewardPreviewMesh(rewardType, weaponId) {
       rocket: 'blaster_rocket',
       rifle: 'blaster_rifle'
     };
-    const prop = clonePropGLB(keyMap[weaponId] || 'blaster_rifle', 0.85);
+    const prop = clonePropGLB(keyMap[weaponId] || 'blaster_rifle', 1.05);
     if (prop) {
-      prop.position.y = 0.15;
+      prop.position.y = 0.2;
       g.add(prop);
       return g;
     }
@@ -155,7 +235,7 @@ export function createRewardPreviewMesh(rewardType, weaponId) {
     });
     return g;
   } else if (rewardType === 'shield') {
-    const prop = clonePropGLB('shield', 0.95);
+    const prop = clonePropGLB('shield', 1.0);
     if (prop) {
       g.add(prop);
       return g;
@@ -163,6 +243,11 @@ export function createRewardPreviewMesh(rewardType, weaponId) {
     const sh = new THREE.Mesh(new THREE.OctahedronGeometry(0.46, 0), MAT.cyanGlow);
     sh.position.y = 0.5;
     g.add(sh);
+    return g;
+  } else if (rewardType === 'od') {
+    const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), MAT.gold);
+    core.position.y = 0.6;
+    g.add(core);
     return g;
   } else {
     const bomb = new THREE.Mesh(new THREE.SphereGeometry(0.36, 12, 10), MAT.redArmor);
@@ -175,6 +260,160 @@ export function createRewardPreviewMesh(rewardType, weaponId) {
   fallback.position.y = 0.4;
   g.add(fallback);
   return g;
+}
+
+// =========================================================================
+// 3B. TOP WAR CORRUGATED SHIPPING CONTAINER WITH HOLO-PAD REWARD!
+// =========================================================================
+export function createShippingContainerMesh(hp, rewardType, weaponId, label) {
+  const root = new THREE.Group();
+  const w = 3.65;
+  const h = 2.05;
+  const d = 4.6;
+
+  const mat = rewardType === 'shield' ? CONTAINER_TEAL_MAT : rewardType === 'nuke' ? CONTAINER_RED_MAT : CONTAINER_GOLD_MAT;
+  const box = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  box.position.y = h * 0.5;
+  box.castShadow = true;
+  box.receiveShadow = true;
+  root.add(box);
+
+  // Glowing cyan/gold holographic pad on top roof of container (Images #2 & #3!)
+  const holoCol = rewardType === 'vehicle' ? 0x38e8ff : rewardType === 'od' ? 0xfde047 : 0x67e8f9;
+  const padOuter = new THREE.Mesh(
+    new THREE.RingGeometry(1.05, 1.32, 28),
+    new THREE.MeshBasicMaterial({ color: holoCol, side: THREE.DoubleSide, transparent: true, opacity: 0.92 })
+  );
+  padOuter.rotation.x = -Math.PI / 2;
+  padOuter.position.set(0, h + 0.04, 0);
+  const padInner = new THREE.Mesh(
+    new THREE.CircleGeometry(1.05, 28),
+    new THREE.MeshBasicMaterial({ color: holoCol, side: THREE.DoubleSide, transparent: true, opacity: 0.25 })
+  );
+  padInner.rotation.x = -Math.PI / 2;
+  padInner.position.set(0, h + 0.03, 0);
+  root.add(padOuter, padInner);
+
+  // Floating rotating 3D reward preview hovering above the holo-pad!
+  const preview = createRewardPreviewMesh(rewardType, weaponId);
+  preview.position.y = h + 0.32;
+  root.add(preview);
+
+  // Bold cartoon HP number right on the front face of the shipping container
+  const hpCanvas = document.createElement('canvas');
+  hpCanvas.width = 320;
+  hpCanvas.height = 180;
+  drawOutlinedBadge(hpCanvas, `${Math.ceil(hp)}`, label, {
+    mainSize: 112,
+    subSize: 34,
+    mainColor: '#ffffff',
+    subColor: '#fde047',
+    strokeWidth: 18
+  });
+  const hpTex = new THREE.CanvasTexture(hpCanvas);
+  hpTex.colorSpace = THREE.SRGBColorSpace;
+  const hpSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: hpTex, depthTest: false }));
+  hpSprite.position.set(0, h * 0.52, d * 0.5 + 0.22);
+  hpSprite.scale.set(2.9, 1.65, 1);
+  hpSprite.renderOrder = 6;
+  root.add(hpSprite);
+
+  root.userData = {
+    isContainer: true,
+    box,
+    preview,
+    hpCanvas,
+    hpTex,
+    hpSprite,
+    label,
+    isExplosive: rewardType === 'nuke',
+    radius: w * 0.5,
+    halfDepth: d * 0.5,
+    basePreviewY: h + 0.32
+  };
+  return root;
+}
+
+// =========================================================================
+// 3C. COMPACT DOMINO GATE BARRIER FOR THE CONTINUOUS +1 CONVEYOR LANE!
+// =========================================================================
+export function createDominoGateMesh(width = 3.85) {
+  const g = new THREE.Group();
+  const h = 1.68;
+
+  const postGeo = new THREE.CylinderGeometry(0.11, 0.13, h + 0.22, 8);
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x2596ff, roughness: 0.28, metalness: 0.3 });
+  const postL = new THREE.Mesh(postGeo, postMat);
+  postL.position.set(-width * 0.5, (h + 0.22) * 0.5, 0);
+  postL.castShadow = true;
+  const postR = new THREE.Mesh(postGeo, postMat);
+  postR.position.set(width * 0.5, (h + 0.22) * 0.5, 0);
+  postR.castShadow = true;
+
+  const topBar = new THREE.Mesh(new THREE.BoxGeometry(width + 0.18, 0.15, 0.20), postMat);
+  topBar.position.set(0, h + 0.08, 0);
+  topBar.castShadow = true;
+
+  const textCanvas = document.createElement('canvas');
+  textCanvas.width = 384;
+  textCanvas.height = 192;
+  const textTex = new THREE.CanvasTexture(textCanvas);
+  textTex.colorSpace = THREE.SRGBColorSpace;
+
+  const panelMat = new THREE.MeshBasicMaterial({
+    map: textTex, transparent: true, opacity: 0.90, side: THREE.DoubleSide
+  });
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(width - 0.12, h - 0.08), panelMat);
+  panel.position.set(0, h * 0.5 + 0.04, 0);
+
+  g.add(postL, postR, topBar, panel);
+  g.userData = { postMat, textCanvas, textTex, panel, width, h };
+  return g;
+}
+
+export function updateDominoVisual(dominoGroup, d) {
+  const { postMat, textCanvas, textTex } = dominoGroup.userData;
+  const positive = d.value > 0;
+  let postHex = 0x2596ff;
+  let bgFill = 'rgba(34, 154, 255, 0.78)';
+  let borderColor = '#7be8ff';
+  let mainTxt = d.value > 0 ? `+${d.value}` : `${d.value}`;
+  let subTxt = '';
+
+  if (!positive) {
+    postHex = 0xe11d48;
+    bgFill = 'rgba(225, 36, 72, 0.82)';
+    borderColor = '#fda4af';
+    subTxt = 'DRAIN!';
+  } else if (d.kind === 'od') {
+    postHex = 0xf59e0b;
+    bgFill = 'rgba(245, 168, 22, 0.82)';
+    borderColor = '#fde047';
+    mainTxt = `+${d.value}%`;
+    subTxt = 'OVERDRIVE';
+  } else if (d.kind === 'dmg') {
+    postHex = 0x9333ea;
+    bgFill = 'rgba(147, 51, 234, 0.80)';
+    borderColor = '#e9d5ff';
+    mainTxt = `+${d.value}%`;
+    subTxt = 'DMG';
+  } else if (d.kind === 'shield') {
+    postHex = 0x10b981;
+    bgFill = 'rgba(16, 185, 129, 0.80)';
+    borderColor = '#6ee7b7';
+    subTxt = 'SHIELD';
+  }
+
+  postMat.color.setHex(postHex);
+  drawOutlinedBadge(textCanvas, mainTxt, subTxt, {
+    bgFill, borderColor, borderWidth: 12,
+    mainSize: subTxt ? 94 : 118,
+    subSize: 34,
+    mainColor: '#ffffff',
+    subColor: positive ? '#fef9c3' : '#ffe4e6',
+    strokeWidth: 18
+  });
+  textTex.needsUpdate = true;
 }
 
 // =========================================================================
@@ -239,12 +478,13 @@ export function createHorizontalBarrelMesh(hp, rewardType, weaponId, label) {
 }
 
 export function updateBarrelLabel(barrelRoot, hp) {
-  const { hpCanvas, hpTex, label, isExplosive } = barrelRoot.userData;
+  const { hpCanvas, hpTex, label, isExplosive, isContainer } = barrelRoot.userData;
   drawOutlinedBadge(hpCanvas, `${Math.max(0, Math.ceil(hp))}`, label, {
-    mainSize: 102, subSize: 30,
+    mainSize: isContainer ? 112 : 102,
+    subSize: isContainer ? 34 : 30,
     mainColor: '#ffffff',
-    subColor: isExplosive ? '#fde047' : '#bae6fd',
-    strokeWidth: 16
+    subColor: isContainer ? '#fde047' : (isExplosive ? '#fde047' : '#bae6fd'),
+    strokeWidth: isContainer ? 18 : 16
   });
   hpTex.needsUpdate = true;
 }
