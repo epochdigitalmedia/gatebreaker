@@ -210,21 +210,47 @@
   }
   .subtitle { margin: 6px 0 12px; color: #c7d6ec; font-size: 13px; line-height: 1.4; }
 
-  .diff-grid { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; text-align: left; }
+  .diff-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 6px; }
   .diff-card {
     background: rgba(255, 255, 255, 0.05); border: 2px solid rgba(255, 255, 255, 0.14);
-    border-radius: 13px; padding: 10px 12px; cursor: pointer;
+    border-radius: 11px; padding: 8px 6px; cursor: pointer; text-align: center;
   }
   .diff-card.selected[data-diff="arcade"] { border-color: #38e8ff; background: rgba(56, 232, 255, 0.14); }
   .diff-card.selected[data-diff="veteran"] { border-color: #fde047; background: rgba(253, 224, 71, 0.14); }
   .diff-card.selected[data-diff="nightmare"] { border-color: #ff3b5c; background: rgba(255, 59, 92, 0.16); }
-  .diff-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; }
-  .diff-title { font-size: 14px; font-weight: 900; }
+  .diff-title { display: block; font-size: 11.5px; font-weight: 900; }
   .diff-card[data-diff="arcade"] .diff-title { color: #38e8ff; }
   .diff-card[data-diff="veteran"] .diff-title { color: #fde047; }
   .diff-card[data-diff="nightmare"] .diff-title { color: #ff6b81; }
-  .diff-pill { font-size: 10px; font-weight: 900; padding: 2px 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); }
-  .diff-desc { font-size: 11.5px; color: #c2d2ea; line-height: 1.35; }
+  .diff-pill { display: inline-block; margin-top: 2px; font-size: 9px; font-weight: 900; padding: 1px 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); }
+  #diffSummary { font-size: 11px; color: #b8cae4; margin-bottom: 10px; min-height: 15px; line-height: 1.3; }
+
+  .armory-section {
+    margin: 12px 0 6px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.12); text-align: left;
+  }
+  .armory-hdr { display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px; }
+  .armory-title { font-size: 10px; font-weight: 900; letter-spacing: 0.1em; color: var(--cyan); text-transform: uppercase; }
+  .coin-badge {
+    font-size: 12px; font-weight: 950; color: var(--gold); background: rgba(253, 224, 71, 0.14);
+    border: 1px solid rgba(253, 224, 71, 0.4); border-radius: 999px; padding: 2px 9px;
+  }
+  .armory-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; }
+  .armory-card {
+    background: rgba(255, 255, 255, 0.05); border: 1.5px solid rgba(255, 255, 255, 0.15);
+    border-radius: 11px; padding: 7px 6px; text-align: center; cursor: pointer; color: var(--text);
+  }
+  .armory-card.can-buy { border-color: rgba(253, 224, 71, 0.65); background: rgba(253, 224, 71, 0.1); }
+  .armory-card.maxed { opacity: 0.65; border-color: rgba(74, 222, 128, 0.45); }
+  .armory-card:disabled { opacity: 0.5; }
+  .armory-ico { font-size: 17px; line-height: 1; }
+  .armory-name { font-size: 10.5px; font-weight: 900; color: #fff; margin-top: 2px; }
+  .armory-lv { font-size: 9.5px; color: var(--cyan); font-weight: 800; margin: 1px 0 4px; }
+  .armory-cost {
+    display: inline-block; font-size: 10px; font-weight: 950; color: #1a1002;
+    background: linear-gradient(135deg, #f59e0b, #fde047); border-radius: 999px; padding: 2px 8px;
+  }
+  .armory-card:disabled .armory-cost { background: rgba(255,255,255,0.14); color: var(--muted); }
+  .armory-card.maxed .armory-cost { background: rgba(74, 222, 128, 0.2); color: var(--green); }
 
   #loadWrap { margin: 0 auto 12px; }
   .load-track { height: 8px; background: rgba(255,255,255,0.14); border-radius: 999px; overflow: hidden; }
@@ -270,10 +296,12 @@
       <div class="m-stats">
         <div class="m-pill"><div class="m-lbl">Squad</div><div class="m-val cyan" id="hudSquad">5</div></div>
         <div class="m-pill"><div class="m-lbl">Score</div><div class="m-val gold" id="hudScore">0</div></div>
-        <div class="m-pill"><div class="m-lbl">Kills</div><div class="m-val green" id="hudKills">0</div></div>
+        <div class="m-pill"><div class="m-lbl">Coins</div><div class="m-val gold" id="hudCoins">0</div></div>
+        <div style="display:none;" id="hudKills">0</div>
       </div>
       <div class="m-actions">
         <div id="hudDiffBadge">VETERAN · 1.5×</div>
+        <button class="icon-btn" id="btnMusic" aria-label="Music">🎵</button>
         <button class="icon-btn" id="btnMute" aria-label="Sound">🔊</button>
         <button class="icon-btn" id="btnPause" aria-label="Pause">⏸</button>
       </div>
@@ -316,37 +344,45 @@
 
 <div class="overlay" id="titleOverlay">
   <div class="modal">
-    <div class="badge-tag">3-Lane Siege · Mobile 3D Edition</div>
+    <div class="badge-tag">Epoch Interactive Games · 3D Mobile</div>
     <h1>GATEBREAKER 3D</h1>
-    <p class="subtitle">Balance <b>+1 Dominoes</b>, <b>Gunship Containers</b> &amp; the <b>Enemy River</b>. Slide anywhere to strafe. Tap <b>⚡ Overdrive</b>.</p>
+    <p class="subtitle" style="margin:4px 0 10px;">Slide thumb to strafe · Auto-fire · Tap <b>⚡ Overdrive</b></p>
 
     <div class="diff-grid">
       <div class="diff-card" data-diff="arcade">
-        <div class="diff-head"><span class="diff-title">ARCADE</span><span class="diff-pill">1× SCORE</span></div>
-        <div class="diff-desc">Slow mortar telegraphs, armored red drain barriers, 35s vehicle fuel &amp; 1-phase bosses.</div>
+        <span class="diff-title">ARCADE</span><span class="diff-pill">1×</span>
       </div>
       <div class="diff-card selected" data-diff="veteran">
-        <div class="diff-head"><span class="diff-title">VETERAN</span><span class="diff-pill">1.5× · REC</span></div>
-        <div class="diff-desc">Mortar zones, red drain dominoes, armored knights, 25s fuel &amp; 2-phase melee/laser bosses.</div>
+        <span class="diff-title">VETERAN</span><span class="diff-pill">1.5× ★</span>
       </div>
       <div class="diff-card" data-diff="nightmare">
-        <div class="diff-head"><span class="diff-title">NIGHTMARE</span><span class="diff-pill">2× SCORE</span></div>
-        <div class="diff-desc">Long red drains, sawblades, skeleton chargers, guarded containers &amp; 18s fuel.</div>
+        <span class="diff-title">NIGHTMARE</span><span class="diff-pill">2×</span>
       </div>
     </div>
+    <div id="diffSummary">Armored knights, 25s Gunship fuel &amp; 2-phase bosses.</div>
 
     <div id="loadWrap">
       <div class="load-track"><div id="loadFill"></div></div>
       <div id="loadText">Loading 3D models… 0%</div>
     </div>
 
-    <div class="best-row">
+    <button class="primary-btn" id="btnStart" disabled>LOADING 3D PACK…</button>
+
+    <div class="best-row" style="margin:8px 0 0;">
       <span><b id="bestTierLabel" style="color:var(--gold)">VETERAN</b>:</span>
       <span>Score <b id="bestScore">0</b></span>
       <span>Stage <b id="bestStage">1</b></span>
       <span>Squad <b id="bestSquad">5</b></span>
     </div>
-    <button class="primary-btn" id="btnStart" disabled>LOADING 3D PACK…</button>
+
+    <div class="armory-section">
+      <div class="armory-hdr">
+        <span class="armory-title">⚡ Permanent Armory</span>
+        <span class="coin-badge">🪙 <span data-coin-bal="1">0</span></span>
+      </div>
+      <div class="armory-grid" data-armory-grid="1"></div>
+    </div>
+
     <a class="mode-link" href="./index.html?desktop=1">Switch to Desktop Edition</a>
   </div>
 </div>
@@ -381,12 +417,20 @@
       <div class="summary-item"><div class="m-lbl">Score</div><div class="m-val gold" id="goScore">0</div></div>
       <div class="summary-item"><div class="m-lbl">Stage</div><div class="m-val cyan" id="goStage">1</div></div>
       <div class="summary-item"><div class="m-lbl">Kills</div><div class="m-val green" id="goKills">0</div></div>
-      <div class="summary-item"><div class="m-lbl">Peak Squad</div><div class="m-val" id="goPeakSquad">5</div></div>
+      <div class="summary-item"><div class="m-lbl">Coins +</div><div class="m-val gold" id="goCoins">0</div></div>
+    </div>
+    <div style="display:none;" id="goPeakSquad">5</div>
+    <div class="armory-section" style="margin:6px 0 12px;">
+      <div class="armory-hdr">
+        <span class="armory-title">⚡ Spend Coins</span>
+        <span class="coin-badge">🪙 <span data-coin-bal="1">0</span></span>
+      </div>
+      <div class="armory-grid" data-armory-grid="1"></div>
     </div>
     <div style="display:flex; flex-direction:column; gap:10px;">
       <button class="reward-btn" id="btnReviveAd">🎬 REVIVE (+15 SQUAD)</button>
       <button class="primary-btn" id="btnRetry">RUN IT BACK</button>
-      <button class="icon-btn" id="btnChangeDiff" style="padding:13px;">CHANGE DIFFICULTY</button>
+      <button class="icon-btn" id="btnChangeDiff" style="padding:13px;">MAIN MENU</button>
     </div>
     <div id="reviveAdMsg"></div>
   </div>

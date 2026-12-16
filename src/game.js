@@ -188,6 +188,39 @@ const PERKS = [
   { id: 'hacker',    icon: '💎', title: 'Gate Breacher Rounds',  desc: 'Boost domino gates & flip red drains 65% faster.',         apply: (g) => { g.gatePowerMult *= 1.65; } }
 ];
 
+const ARMORY_STORAGE_KEY = 'gatebreaker_3d_armory_v1';
+const ARMORY_UPGRADES = [
+  { id: 'squad',  icon: '🪖', name: 'Start Squad', maxLv: 10, baseCost: 50,  mult: 1.55, stat: (lv) => `+${lv} troops` },
+  { id: 'dmg',    icon: '🔥', name: 'Firepower',   maxLv: 10, baseCost: 65,  mult: 1.60, stat: (lv) => `+${lv * 8}% DMG` },
+  { id: 'shield', icon: '🛡️', name: 'Start Shield',maxLv: 5,  baseCost: 110, mult: 1.75, stat: (lv) => `+${lv} shields` },
+  { id: 'od',     icon: '⚡', name: 'Overdrive',   maxLv: 10, baseCost: 60,  mult: 1.55, stat: (lv) => `+${lv * 12}% charge` }
+];
+const DIFF_SUMMARIES = {
+  arcade: 'Slow mortar telegraphs, armored red drain barriers, 35s fuel & 1-phase bosses.',
+  veteran: 'Armored knights, 25s Gunship fuel & 2-phase melee/laser bosses.',
+  nightmare: 'Lateral sawblades, skeleton chargers, guarded crates, 18s fuel & brutal hits.'
+};
+function loadArmory() {
+  const def = { coins: 0, levels: { squad: 0, dmg: 0, shield: 0, od: 0 } };
+  try {
+    const raw = localStorage.getItem(ARMORY_STORAGE_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      return {
+        coins: Math.max(0, Math.floor(Number(p.coins) || 0)),
+        levels: { ...def.levels, ...(p.levels || {}) }
+      };
+    }
+  } catch (_) {}
+  return def;
+}
+function saveArmory(a) {
+  try { localStorage.setItem(ARMORY_STORAGE_KEY, JSON.stringify(a)); } catch (_) {}
+}
+function armoryCost(u, lv) {
+  return Math.round(u.baseCost * Math.pow(u.mult, lv) / 5) * 5;
+}
+
 const STORAGE_KEY = 'gatebreaker_3d_best_v2';
 function defaultTierBest() {
   return { score: 0, stage: 1, squad: 5 };
@@ -239,10 +272,14 @@ class Gatebreaker3D {
     this.sfx = new SoundFX();
     this.cg = new CrazyGamesBridge();
     this.bestStats = loadBest();
+    this.armory = loadArmory();
     this.difficultyId = 'veteran';
     this.assetsReady = false;
     this.revivedThisRun = false;
     this._adPausedMutePrev = false;
+    this.hitStop = 0;
+    this.runCoins = 0;
+    this.newRecordShown = false;
 
     this.mode = 'loading'; // loading | title | playing | paused | perk | gameover | ad
     this.inputMode = IS_MOBILE ? 'drag' : 'follow';
@@ -294,8 +331,9 @@ class Gatebreaker3D {
     if (loadWrap) loadWrap.style.display = 'none';
     if (startBtn) {
       startBtn.disabled = false;
-      startBtn.textContent = 'DEPLOY SQUAD';
+      startBtn.textContent = 'PLAY NOW';
     }
+    this.renderArmoryUI();
   }
 
   refreshBanners() {
@@ -584,8 +622,64 @@ class Gatebreaker3D {
     document.querySelectorAll('.diff-card').forEach((el) => {
       el.classList.toggle('selected', el.dataset.diff === id);
     });
+    const sumEl = document.getElementById('diffSummary');
+    if (sumEl && DIFF_SUMMARIES[id]) sumEl.textContent = DIFF_SUMMARIES[id];
     this.syncBestUI();
     this.updateHUD();
+  }
+
+  earnCoins(amount, wx = null, wz = null, showFloater = false) {
+    const add = Math.max(1, Math.round(amount * this.diff.scoreMult));
+    this.runCoins += add;
+    this.armory.coins += add;
+    if (showFloater && wx !== null && wz !== null) {
+      this.sfx.playCoin();
+      this.addFloater(wx, 2.7, wz, `+${add} 🪙`, '#fde047');
+    }
+  }
+
+  buyArmoryUpgrade(id) {
+    const u = ARMORY_UPGRADES.find((x) => x.id === id);
+    if (!u) return;
+    const lv = this.armory.levels[id] || 0;
+    if (lv >= u.maxLv) return;
+    const cost = armoryCost(u, lv);
+    if (this.armory.coins < cost) return;
+    this.sfx.init();
+    this.armory.coins -= cost;
+    this.armory.levels[id] = lv + 1;
+    saveArmory(this.armory);
+    this.sfx.playUpgrade();
+    this.renderArmoryUI();
+    // Reflect starting squad immediately on title preview!
+    if (this.mode === 'title') {
+      this.squad = 5 + (this.armory.levels.squad || 0);
+      this.shields = this.armory.levels.shield || 0;
+      this.updateSquadBadge();
+      this.updateHUD();
+    }
+  }
+
+  renderArmoryUI() {
+    document.querySelectorAll('[data-coin-bal]').forEach((el) => {
+      el.textContent = this.armory.coins.toLocaleString();
+    });
+    document.querySelectorAll('[data-armory-grid]').forEach((grid) => {
+      grid.innerHTML = '';
+      ARMORY_UPGRADES.forEach((u) => {
+        const lv = this.armory.levels[u.id] || 0;
+        const maxed = lv >= u.maxLv;
+        const cost = armoryCost(u, lv);
+        const canBuy = !maxed && this.armory.coins >= cost;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `armory-card${maxed ? ' maxed' : canBuy ? ' can-buy' : ''}`;
+        btn.disabled = !canBuy;
+        btn.innerHTML = `<div class="armory-ico">${u.icon}</div><div class="armory-name">${u.name}</div><div class="armory-lv">LV ${lv} · ${u.stat(lv)}</div><div class="armory-cost">${maxed ? 'MAX' : `🪙 ${cost}`}</div>`;
+        btn.onclick = () => this.buyArmoryUpgrade(u.id);
+        grid.appendChild(btn);
+      });
+    });
   }
 
   get laneLayout() {
@@ -630,21 +724,25 @@ class Gatebreaker3D {
 
     this.playerX = 0;
     this.playerVx = 0;
-    this.squad = 5;
-    this.peakSquad = 5;
-    this.shields = 0;
+    const arm = this.armory.levels || {};
+    this.squad = 5 + (arm.squad || 0);
+    this.peakSquad = this.squad;
+    this.shields = arm.shield || 0;
     this.weapon = { ...WEAPONS.rifle };
     this.weaponLevel = 1;
     this.fireTimer = 0;
     this.fireRateMult = 1.0;
-    this.damageMult = 1.0;
+    this.damageMult = 1.0 + (arm.dmg || 0) * 0.08;
     this.bonusPierce = 0;
     this.gatePowerMult = 1.0;
-    this.odGainMult = 1.0;
+    this.odGainMult = 1.0 + (arm.od || 0) * 0.12;
 
     this.overdrive = 0; // Starts at 0% — earn slowly or prioritize Overdrive gates!
     this.overdriveActive = 0;
     this.score = 0;
+    this.runCoins = 0;
+    this.newRecordShown = false;
+    this.hitStop = 0;
     this.kills = 0;
     this.shake = 0;
 
@@ -693,6 +791,7 @@ class Gatebreaker3D {
     this.showBanner(`STAGE 1 · ${this.laneLayout.hint}`, this.diff.color, 2.2);
     this.seedStage3Lanes();
     this.directorTimer = 4.5;
+    this.sfx.startMusic();
     this.cg.gameplayStart();
     this.refreshBanners();
   }
@@ -1091,6 +1190,8 @@ class Gatebreaker3D {
 
     const bonus = Math.round(1200 * this.stage * this.diff.scoreMult);
     this.score += bonus;
+    this.earnCoins(45, 0, s.z, true);
+    saveArmory(this.armory);
     this.sfx.playExplosion(true);
     this.shake = 0.85;
     document.getElementById('bossBar').classList.remove('active');
@@ -1625,6 +1726,8 @@ class Gatebreaker3D {
       this.breachStreak = 0; // Actively clearing mobs resets anti-AFK breach escalation!
       const basePts = e.kind === 'knight' ? 45 : e.kind === 'charger' ? 60 : 25;
       this.score += basePts * this.diff.scoreMult;
+      const coinAmt = e.kind === 'knight' ? 2 : e.kind === 'charger' ? 3 : 1;
+      this.earnCoins(coinAmt);
       // Slow intentional Overdrive drip (~40-50% over a full stage without Overdrive gates)
       const odDrip = e.kind === 'knight' ? 0.42 : e.kind === 'charger' ? 0.6 : 0.22;
       this.overdrive = Math.min(100, this.overdrive + odDrip * this.odGainMult);
@@ -1676,6 +1779,9 @@ class Gatebreaker3D {
       this.kills++;
       const pts = Math.round(3000 * this.stage * this.diff.scoreMult);
       this.score += pts;
+      this.earnCoins(120 * this.stage, b.x, b.z, true);
+      saveArmory(this.armory);
+      this.hitStop = 0.065;
       // Modest +12% Overdrive reward on boss defeat (no free auto-100%!)
       this.overdrive = Math.min(100, this.overdrive + 12 * this.odGainMult);
       this.shake = 1.2;
@@ -1731,7 +1837,12 @@ class Gatebreaker3D {
       this.detonateArea(br.x, br.z, 5.6, (160 + this.stage * 90) * this.damageMult, 0xff4d3b, true);
       this.addFloater(br.x, 2.2, br.z, 'KABOOM!', '#fde047');
     } else {
-      // Shipping container steel shard burst OR wood plank explosion!
+      // Shipping container steel shard burst OR wood plank explosion + micro hit-stop punch!
+      if (br.isContainer) {
+        this.hitStop = 0.032;
+        this.earnCoins(12, br.x, br.z, true);
+        saveArmory(this.armory);
+      }
       this.spawnParticles(br.x, 1.1, br.z, br.isContainer ? 0xe0a124 : 0x9c6131, 24, 1.6);
       this.spawnParticles(br.x, 1.3, br.z, 0xfde047, 16, 1.4);
       this.spawnImpactRing(br.x, 1.2, br.z, 0x38e8ff, br.isContainer ? 4.4 : 3.6);
@@ -1794,6 +1905,8 @@ class Gatebreaker3D {
   fireVolley() {
     const w = this.weapon;
     const odMult = this.overdriveActive > 0 ? 1.4 : 1.0;
+    // Crisp muzzle flash glow at front of squad barrel line!
+    this.spawnImpactRing(this.playerX + (Math.random() - 0.5) * 0.7, 0.95, Z_PLAYER - 0.95, this.overdriveActive > 0 ? 0xfde047 : w.color, 1.35);
     const vis = Math.min(this.squad, MAX_VISIBLE_SOLDIERS);
     const emitters = Math.min(18, Math.max(1, Math.ceil(vis * 0.48)));
     const dmgPerBullet = (w.dmg * this.damageMult * odMult) * (this.squad / emitters);
@@ -1853,8 +1966,26 @@ class Gatebreaker3D {
 
     if (!this.assetsReady) return;
     if (this.mode !== 'playing') {
+      this.sfx.musicIntense = false;
       this.syncSquadVisuals(dt);
       return;
+    }
+
+    // Crunchy hit-stop micro-punch on Boss kills & Shipping Container cracks!
+    if (this.hitStop > 0) {
+      this.hitStop = Math.max(0, this.hitStop - dt);
+      this.syncSquadVisuals(dt * 0.15);
+      return;
+    }
+
+    this.sfx.musicIntense = this.bossActive || !!this.siege;
+
+    // Live "NEW HIGH SCORE!" celebration once per run when beating saved tier record
+    const savedTier = this.bestStats[this.difficultyId];
+    if (!this.newRecordShown && savedTier && savedTier.score > 0 && Math.floor(this.score) > savedTier.score) {
+      this.newRecordShown = true;
+      this.sfx.playUpgrade();
+      this.showBanner('🏆 NEW HIGH SCORE!', '#fde047', 1.7);
     }
 
     this.shake = Math.max(0, this.shake - dt * 2.8);
@@ -3161,13 +3292,18 @@ class Gatebreaker3D {
   triggerGameOver() {
     if (this.mode === 'gameover') return;
     this.mode = 'gameover';
+    this.sfx.musicIntense = false;
     this.cg.gameplayStop();
     this.commitBest();
+    saveArmory(this.armory);
     this.sfx.playExplosion(true);
     document.getElementById('goScore').textContent = Math.floor(this.score).toLocaleString();
     document.getElementById('goStage').textContent = this.stage;
     document.getElementById('goKills').textContent = this.kills.toLocaleString();
     document.getElementById('goPeakSquad').textContent = this.peakSquad;
+    const goCoins = document.getElementById('goCoins');
+    if (goCoins) goCoins.textContent = this.runCoins.toLocaleString();
+    this.renderArmoryUI();
     document.getElementById('bossBar').classList.remove('active');
     const reviveBtn = document.getElementById('btnReviveAd');
     const reviveMsg = document.getElementById('reviveAdMsg');
@@ -3184,6 +3320,8 @@ class Gatebreaker3D {
     document.getElementById('hudSquad').textContent = this.squad;
     document.getElementById('hudScore').textContent = Math.floor(this.score).toLocaleString();
     document.getElementById('hudKills').textContent = this.kills.toLocaleString();
+    const hudCoins = document.getElementById('hudCoins');
+    if (hudCoins) hudCoins.textContent = this.armory.coins.toLocaleString();
 
     const theme = STAGE_THEMES[(this.stage - 1) % STAGE_THEMES.length];
     const diffPill = document.getElementById('hudDiffBadge');
@@ -3351,6 +3489,7 @@ class Gatebreaker3D {
       document.getElementById('bossBar').classList.remove('active');
       document.getElementById('titleOverlay').classList.remove('hidden');
       this.syncBestUI();
+      this.renderArmoryUI();
     };
     document.getElementById('btnChangeDiff').onclick = goMainMenu;
     document.getElementById('btnMainMenuPause').onclick = goMainMenu;
@@ -3363,6 +3502,8 @@ class Gatebreaker3D {
       if (this.mode === 'playing') { this.mode = 'paused'; this.cg.gameplayStop(); document.getElementById('pauseOverlay').classList.remove('hidden'); }
       else if (this.mode === 'paused') { this.mode = 'playing'; this.hideAllOverlays(); this.cg.gameplayStart(); }
     };
+    const musicBtn = document.getElementById('btnMusic');
+    if (musicBtn) musicBtn.onclick = () => this.toggleMusic();
     const muteBtn = document.getElementById('btnMute');
     if (muteBtn) muteBtn.onclick = () => this.toggleMute();
     const inputBtn = document.getElementById('btnInputMode');
@@ -3372,6 +3513,12 @@ class Gatebreaker3D {
         inputBtn.textContent = this.inputMode === 'follow' ? 'Mouse: Follow' : 'Mouse: Drag';
       };
     }
+  }
+
+  toggleMusic() {
+    this.sfx.musicMuted = !this.sfx.musicMuted;
+    const btn = document.getElementById('btnMusic');
+    if (btn) btn.textContent = IS_MOBILE ? (this.sfx.musicMuted ? '🔇🎵' : '🎵') : (this.sfx.musicMuted ? '🎵 Off' : '🎵 On');
   }
 
   toggleMute() {

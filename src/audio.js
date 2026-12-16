@@ -3,10 +3,16 @@ export class SoundFX {
   constructor() {
     this.ctx = null;
     this.muted = false;
+    this.musicMuted = false;
+    this.musicPlaying = false;
+    this.musicIntense = false;
+    this._musicStep = 0;
+    this._musicTimer = null;
     this.lastShot = 0;
     this.lastHit = 0;
     this.lastTick = 0;
     this.lastWood = 0;
+    this.lastCoin = 0;
   }
 
   init() {
@@ -257,5 +263,127 @@ export class SoundFX {
     gain.connect(this.ctx.destination);
     osc.start(now);
     osc.stop(now + 0.055);
+  }
+
+  playCoin() {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (now - this.lastCoin < 0.055) return;
+    this.lastCoin = now;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1174.66, now);
+    osc.frequency.setValueAtTime(1567.98, now + 0.045);
+    gain.gain.setValueAtTime(0.055, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.13);
+  }
+
+  playUpgrade() {
+    if (this.muted || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      const t = now + i * 0.042;
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(0.09, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.19);
+    });
+  }
+
+  // Procedural 128 BPM arcade synth action groove (zero audio downloads!)
+  startMusic() {
+    if (this.musicPlaying) return;
+    this.musicPlaying = true;
+    const bassNormal = [110, 0, 110, 130.8, 146.8, 0, 130.8, 110, 98, 0, 98, 110, 130.8, 0, 146.8, 164.8];
+    const bassBoss   = [110, 110, 130.8, 110, 146.8, 110, 164.8, 146.8, 98, 98, 110, 98, 130.8, 146.8, 164.8, 196];
+    const leadArp    = [440, 0, 523.25, 0, 659.25, 0, 587.33, 523.25, 392, 0, 440, 0, 523.25, 0, 659.25, 0];
+
+    this._musicTimer = setInterval(() => {
+      if (this.muted || this.musicMuted || !this.ctx || this.ctx.state !== 'running') return;
+      const now = this.ctx.currentTime;
+      const step = this._musicStep++ % 16;
+      const seq = this.musicIntense ? bassBoss : bassNormal;
+
+      // Punchy kick on beats 0, 4, 8, 12
+      if (step % 4 === 0) {
+        const kick = this.ctx.createOscillator();
+        const kg = this.ctx.createGain();
+        kick.type = 'sine';
+        kick.frequency.setValueAtTime(125, now);
+        kick.frequency.exponentialRampToValueAtTime(38, now + 0.09);
+        kg.gain.setValueAtTime(0.11, now);
+        kg.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+        kick.connect(kg);
+        kg.connect(this.ctx.destination);
+        kick.start(now);
+        kick.stop(now + 0.11);
+      }
+
+      // Crisp off-beat hi-hat tick
+      if (step % 2 === 1) {
+        const hat = this.ctx.createOscillator();
+        const hg = this.ctx.createGain();
+        hat.type = 'square';
+        hat.frequency.setValueAtTime(step % 4 === 3 ? 6200 : 4800, now);
+        hg.gain.setValueAtTime(0.014, now);
+        hg.gain.exponentialRampToValueAtTime(0.0005, now + 0.025);
+        hat.connect(hg);
+        hg.connect(this.ctx.destination);
+        hat.start(now);
+        hat.stop(now + 0.028);
+      }
+
+      // Driving filtered synth bassline
+      const freq = seq[step];
+      if (freq > 0) {
+        const osc = this.ctx.createOscillator();
+        const flt = this.ctx.createBiquadFilter();
+        const g = this.ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(freq, now);
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(this.musicIntense ? 950 : 620, now);
+        g.gain.setValueAtTime(0.042, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+        osc.connect(flt);
+        flt.connect(g);
+        g.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.12);
+      }
+
+      // Subtle arcade lead arp during Boss / Siege!
+      if (this.musicIntense && leadArp[step] > 0) {
+        const l = this.ctx.createOscillator();
+        const lg = this.ctx.createGain();
+        l.type = 'triangle';
+        l.frequency.setValueAtTime(leadArp[step], now);
+        lg.gain.setValueAtTime(0.026, now);
+        lg.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+        l.connect(lg);
+        lg.connect(this.ctx.destination);
+        l.start(now);
+        l.stop(now + 0.11);
+      }
+    }, 117); // ~128 BPM 16th-note pulse
+  }
+
+  stopMusic() {
+    this.musicPlaying = false;
+    if (this._musicTimer) {
+      clearInterval(this._musicTimer);
+      this._musicTimer = null;
+    }
   }
 }
