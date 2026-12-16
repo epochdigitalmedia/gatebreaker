@@ -4,12 +4,13 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>GATEBREAKER 3D — Bridge Squad Shooter</title>
-<meta name="description" content="The actual 3D bridge squad shooter from those mobile ads — zero base-building, zero ads, 100% arcade action on PC & mobile." />
+<meta name="description" content="The actual 3D bridge squad shooter from those mobile ads — zero base-building, 100% arcade action on PC & mobile." />
 <meta property="og:title" content="GATEBREAKER 3D — Bridge Squad Shooter" />
-<meta property="og:description" content="Strafe the bridge, flip red gates blue, crack weapon barrels, and crush giant shield bosses." />
+<meta property="og:description" content="Strafe the bridge, crack shipping containers, deploy Gunship choppers, and crush giant shield bosses." />
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23101a2e'/><text x='50%' y='54%' dominant-baseline='middle' text-anchor='middle' font-size='38'>🎯</text></svg>" />
+<script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>
 <script>
-  // Auto-detect mobile devices and route to the dedicated portrait Mobile Edition (override with ?desktop=1)
+  // Auto-detect portrait mobile devices and route to the dedicated Mobile Edition (override with ?desktop=1)
   (function () {
     const params = new URLSearchParams(window.location.search);
     if (params.has('desktop')) return;
@@ -19,8 +20,9 @@
     }
     const uaMobile = /Android|iPhone|iPad|iPod|IEMobile|Opera Mini|Mobile/i.test(navigator.userAgent);
     const coarseSmall = window.matchMedia && window.matchMedia('(pointer: coarse)').matches && Math.min(window.innerWidth, window.innerHeight) <= 920;
-    if (uaMobile || coarseSmall) {
-      window.location.replace('./mobile.html');
+    const isPortrait = window.innerHeight > window.innerWidth;
+    if ((uaMobile || coarseSmall) && isPortrait) {
+      window.location.replace('./mobile.html' + window.location.search);
     }
   })();
 </script>
@@ -43,6 +45,42 @@
     font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
   }
   #gameCanvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+
+  /* CrazyGames Responsive Left & Right Desktop Skyscraper Rails (auto-scale & hide below 1120px) */
+  .ad-rail {
+    display: none; position: fixed; top: 50%; transform: translateY(-50%);
+    width: 160px; height: min(600px, calc(100vh - 168px));
+    z-index: 12; pointer-events: auto; align-items: center; justify-content: center;
+  }
+  .ad-rail.left { left: 14px; }
+  .ad-rail.right { right: 14px; }
+  html.cg-ads-active .ad-rail { display: flex; }
+  @media (max-width: 1240px) {
+    .ad-rail { width: 120px; }
+  }
+  @media (max-width: 1120px), (max-height: 540px) {
+    html.cg-ads-active .ad-rail { display: none; }
+  }
+  .ad-preview-box {
+    width: 100%; height: 100%; border-radius: 14px;
+    background: rgba(15, 22, 36, 0.78); border: 1.5px dashed rgba(56, 232, 255, 0.48);
+    backdrop-filter: blur(6px); display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 6px; padding: 10px;
+    text-align: center; color: #cbd5e1; font-size: 11px;
+  }
+  .ad-preview-box span { font-size: 10px; font-weight: 900; letter-spacing: 0.14em; color: #fde047; }
+  .ad-preview-box b { font-size: 13px; color: #fff; }
+  .ad-preview-box small { font-size: 10px; color: #7be8ff; }
+
+  .reward-btn {
+    background: linear-gradient(135deg, #f59e0b, #fde047); color: #1a1002;
+    border: 2px solid #fff7c2; border-radius: 14px; padding: 14px 22px;
+    font-size: 15px; font-weight: 950; letter-spacing: 0.04em; cursor: pointer;
+    box-shadow: 0 8px 24px rgba(245, 158, 11, 0.42); transition: transform 0.12s;
+  }
+  .reward-btn:hover { transform: translateY(-2px); }
+  .reward-btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+  #reviveAdMsg { font-size: 12px; color: #fb923c; margin-top: 8px; min-height: 16px; font-weight: 700; }
 
   #hud {
     position: fixed; inset: 0; pointer-events: none;
@@ -211,6 +249,9 @@
 
 <canvas id="gameCanvas"></canvas>
 
+<div id="ad-left-rail" class="ad-rail left ad-slot" data-label="160×600 LEFT"></div>
+<div id="ad-right-rail" class="ad-rail right ad-slot" data-label="160×600 RIGHT"></div>
+
 <div id="hud">
   <div class="hud-top">
     <div class="stat-cluster">
@@ -264,7 +305,7 @@
 
 <div class="overlay" id="titleOverlay">
   <div class="modal">
-    <div class="badge-tag">3-Lane Siege · Real 3D GLB Models · Zero Ads</div>
+    <div class="badge-tag">3-Lane Siege · Real 3D GLB Models · Zero Base-Building</div>
     <h1>GATEBREAKER 3D</h1>
     <p class="subtitle">
       Balance <b>+1 Dominoes</b>, <b>Gunship &amp; Weapon Containers</b>, and the <b>Enemy River</b> — lanes rotate every stage!<br>
@@ -347,9 +388,11 @@
       <div class="summary-item"><div class="pill-label">Peak Squad</div><div class="pill-value" id="goPeakSquad">5</div></div>
     </div>
     <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
+      <button class="reward-btn" id="btnReviveAd">🎬 REVIVE (+15 SQUAD)</button>
       <button class="primary-btn" id="btnRetry">RUN IT BACK</button>
       <button class="icon-btn" id="btnChangeDiff" style="padding:14px 22px; font-size:15px;">CHANGE DIFFICULTY</button>
     </div>
+    <div id="reviveAdMsg"></div>
   </div>
 </div>
 

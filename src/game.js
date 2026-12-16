@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SoundFX } from './audio.js';
 import { loadAllAssets } from './assets.js';
+import { CrazyGamesBridge } from './crazygames.js';
 import {
   createRoadTexture,
   createTerrainTexture,
@@ -236,11 +237,14 @@ function buildFormationOffsets(n) {
 class Gatebreaker3D {
   constructor() {
     this.sfx = new SoundFX();
+    this.cg = new CrazyGamesBridge();
     this.bestStats = loadBest();
     this.difficultyId = 'veteran';
     this.assetsReady = false;
+    this.revivedThisRun = false;
+    this._adPausedMutePrev = false;
 
-    this.mode = 'loading'; // loading | title | playing | paused | perk | gameover
+    this.mode = 'loading'; // loading | title | playing | paused | perk | gameover | ad
     this.inputMode = IS_MOBILE ? 'drag' : 'follow';
     this.keys = { left: false, right: false };
     this.pointerDown = false;
@@ -268,6 +272,13 @@ class Gatebreaker3D {
     const loadText = document.getElementById('loadText');
     if (startBtn) startBtn.disabled = true;
 
+    await this.cg.init((shouldMute) => {
+      this.sfx.muted = shouldMute;
+      const btn = document.getElementById('btnMute');
+      if (btn) btn.textContent = IS_MOBILE ? (this.sfx.muted ? '🔇' : '🔊') : (this.sfx.muted ? 'SFX: Off' : 'SFX: On');
+    });
+    this.cg.loadingStart();
+
     await loadAllAssets((pct) => {
       const p = Math.round(pct * 100);
       if (loadFill) loadFill.style.width = `${p}%`;
@@ -278,11 +289,31 @@ class Gatebreaker3D {
     this.assetsReady = true;
     this.mode = 'title';
     this.resetState();
+    this.cg.loadingStop();
+    this.refreshBanners();
     if (loadWrap) loadWrap.style.display = 'none';
     if (startBtn) {
       startBtn.disabled = false;
       startBtn.textContent = 'DEPLOY SQUAD';
     }
+  }
+
+  refreshBanners() {
+    if (IS_MOBILE) this.cg.requestBanners(['ad-mobile-top']);
+    else this.cg.requestBanners(['ad-left-rail', 'ad-right-rail']);
+  }
+
+  _pauseForAd() {
+    this._adPausedMutePrev = this.sfx.muted;
+    this.sfx.muted = true;
+    this._modeBeforeAd = this.mode;
+    this.mode = 'ad';
+  }
+
+  _resumeAfterAd() {
+    this.sfx.muted = this._adPausedMutePrev;
+    const btn = document.getElementById('btnMute');
+    if (btn) btn.textContent = IS_MOBILE ? (this.sfx.muted ? '🔇' : '🔊') : (this.sfx.muted ? 'SFX: Off' : 'SFX: On');
   }
 
   initThree() {
@@ -656,11 +687,14 @@ class Gatebreaker3D {
     if (!this.assetsReady) return;
     this.sfx.init();
     this.resetState();
+    this.revivedThisRun = false;
     this.mode = 'playing';
     this.hideAllOverlays();
     this.showBanner(`STAGE 1 · ${this.laneLayout.hint}`, this.diff.color, 2.2);
     this.seedStage3Lanes();
     this.directorTimer = 4.5;
+    this.cg.gameplayStart();
+    this.refreshBanners();
   }
 
   addVehicle(type) {
@@ -1664,6 +1698,7 @@ class Gatebreaker3D {
       document.getElementById('bossBar').classList.remove('active');
       this.stageClearDelay = 1.4;
       this.showBanner('STAGE CLEARED!', '#4ade80', 1.5);
+      this.cg.happytime();
     }
   }
 
@@ -1831,7 +1866,14 @@ class Gatebreaker3D {
     if (this.stageClearDelay > 0) {
       this.stageClearDelay -= dt;
       if (this.stageClearDelay <= 0) {
-        this.openPerkPicker();
+        this.stageClearDelay = 0;
+        this.cg.gameplayStop();
+        // CrazyGames Stage-Cleared Skippable Video Interstitial -> then opens Field Upgrade picker!
+        this.cg.requestMidgameAd({
+          onPause: () => this._pauseForAd(),
+          onResume: () => this._resumeAfterAd(),
+          onDone: () => this.openPerkPicker()
+        });
         return;
       }
     }
@@ -3074,11 +3116,52 @@ class Gatebreaker3D {
     const theme = STAGE_THEMES[(this.stage - 1) % STAGE_THEMES.length];
     this.showBanner(`STAGE ${this.stage} · ${this.laneLayout.hint}`, '#fde047', 2.4);
     this.seedStage3Lanes();
+    this.cg.gameplayStart();
+    this.refreshBanners();
+  }
+
+  reviveSquadWithAd() {
+    if (this.revivedThisRun || this.mode !== 'gameover') return;
+    const btn = document.getElementById('btnReviveAd');
+    const msg = document.getElementById('reviveAdMsg');
+    if (btn) btn.disabled = true;
+    if (msg) msg.textContent = 'Loading rewarded video…';
+
+    this.cg.requestRewardedAd({
+      onPause: () => this._pauseForAd(),
+      onResume: () => this._resumeAfterAd(),
+      onReward: () => {
+        this.revivedThisRun = true;
+        if (msg) msg.textContent = '';
+        this.hideAllOverlays();
+        this.squad = Math.max(15, this.squad + 15);
+        this.shields += 2;
+        this.overdriveActive = 3.5; // Brief golden invincibility shield on revive!
+        // Clear immediate threats right on top of the player
+        for (const s of this.enemyShots) this.worldGroup.remove(s.mesh);
+        this.enemyShots = [];
+        for (const dz of this.dangerZones) this.worldGroup.remove(dz.mesh);
+        this.dangerZones = [];
+        for (const e of this.enemies) {
+          if (!e.dead && e.z > -14) e.dead = true;
+        }
+        this.updateSquadBadge();
+        this.mode = 'playing';
+        this.showBanner('SQUAD REVIVED · +15 TROOPS!', '#fde047', 1.8);
+        this.cg.gameplayStart();
+      },
+      onFail: (reason) => {
+        this.mode = 'gameover';
+        if (msg) msg.textContent = reason || 'Ad unavailable right now — tap Run It Back!';
+        if (btn) btn.disabled = false;
+      }
+    });
   }
 
   triggerGameOver() {
     if (this.mode === 'gameover') return;
     this.mode = 'gameover';
+    this.cg.gameplayStop();
     this.commitBest();
     this.sfx.playExplosion(true);
     document.getElementById('goScore').textContent = Math.floor(this.score).toLocaleString();
@@ -3086,6 +3169,14 @@ class Gatebreaker3D {
     document.getElementById('goKills').textContent = this.kills.toLocaleString();
     document.getElementById('goPeakSquad').textContent = this.peakSquad;
     document.getElementById('bossBar').classList.remove('active');
+    const reviveBtn = document.getElementById('btnReviveAd');
+    const reviveMsg = document.getElementById('reviveAdMsg');
+    if (reviveMsg) reviveMsg.textContent = '';
+    if (reviveBtn) {
+      const canRevive = !this.revivedThisRun && this.cg.shouldShowBannerSlots;
+      reviveBtn.style.display = canRevive ? '' : 'none';
+      reviveBtn.disabled = false;
+    }
     document.getElementById('gameOverOverlay').classList.remove('hidden');
   }
 
@@ -3153,6 +3244,8 @@ class Gatebreaker3D {
       this.camera.aspect = window.innerWidth / window.innerHeight;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(window.innerWidth, window.innerHeight);
+      clearTimeout(this._resizeAdTo);
+      this._resizeAdTo = setTimeout(() => this.refreshBanners(), 400);
     });
 
     window.addEventListener('keydown', (e) => {
@@ -3166,10 +3259,12 @@ class Gatebreaker3D {
       if (e.code === 'KeyP' || e.code === 'Escape') {
         if (this.mode === 'playing') {
           this.mode = 'paused';
+          this.cg.gameplayStop();
           document.getElementById('pauseOverlay').classList.remove('hidden');
         } else if (this.mode === 'paused') {
           this.mode = 'playing';
           this.hideAllOverlays();
+          this.cg.gameplayStart();
         }
       }
       if (e.code === 'KeyM') this.toggleMute();
@@ -3237,8 +3332,18 @@ class Gatebreaker3D {
     }
 
     document.getElementById('btnStart').onclick = () => this.start();
-    document.getElementById('btnRetry').onclick = () => this.start();
+    document.getElementById('btnRetry').onclick = () => {
+      // Natural midgame transition on retry (CrazyGames SDK auto-throttles ad frequency!)
+      this.cg.requestMidgameAd({
+        onPause: () => this._pauseForAd(),
+        onResume: () => this._resumeAfterAd(),
+        onDone: () => this.start()
+      });
+    };
+    const reviveBtn = document.getElementById('btnReviveAd');
+    if (reviveBtn) reviveBtn.onclick = () => this.reviveSquadWithAd();
     const goMainMenu = () => {
+      this.cg.gameplayStop();
       this.commitBest();
       this.resetState();
       this.mode = 'title';
@@ -3252,11 +3357,11 @@ class Gatebreaker3D {
     document.querySelectorAll('.diff-card').forEach((card) => {
       card.onclick = () => this.setDifficulty(card.dataset.diff);
     });
-    document.getElementById('btnResume').onclick = () => { this.mode = 'playing'; this.hideAllOverlays(); };
+    document.getElementById('btnResume').onclick = () => { this.mode = 'playing'; this.hideAllOverlays(); this.cg.gameplayStart(); };
     document.getElementById('btnRestartPause').onclick = () => this.start();
     document.getElementById('btnPause').onclick = () => {
-      if (this.mode === 'playing') { this.mode = 'paused'; document.getElementById('pauseOverlay').classList.remove('hidden'); }
-      else if (this.mode === 'paused') { this.mode = 'playing'; this.hideAllOverlays(); }
+      if (this.mode === 'playing') { this.mode = 'paused'; this.cg.gameplayStop(); document.getElementById('pauseOverlay').classList.remove('hidden'); }
+      else if (this.mode === 'paused') { this.mode = 'playing'; this.hideAllOverlays(); this.cg.gameplayStart(); }
     };
     const muteBtn = document.getElementById('btnMute');
     if (muteBtn) muteBtn.onclick = () => this.toggleMute();
